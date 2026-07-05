@@ -176,6 +176,71 @@ describe('advanceOnRate', () => {
   });
 });
 
+describe('Again (quality=0) card-identity swap — regression for flash bug', () => {
+  /** The bug: When "Again" is rated, advanceOnRate keeps currentIndex the same
+   *  (the next card slides into position) and sets isFlipped=false. But the
+   *  PracticeScreen used key={currentIndex} on the FlipCard wrapper, so React
+   *  reused the SAME component instance. Its rotation shared value was at 180°
+   *  (showing the back), and the useEffect animated rotation from 180→0 —
+   *  during which the new card's answer was visible.
+   *
+   *  Fix: key={currentCard?.id}. When the card identity at the same index
+   *  changes, React unmounts/remounts FlipCard, resetting rotation to 0
+   *  instantly. These tests verify the invariant that makes the fix correct:
+   *  after "Again", result.cards[result.currentIndex] MUST be a different
+   *  card than the one the user just rated. */
+
+  test('Again on first of 3 cards: index stays 0 but card is different', () => {
+    const cards = [makeCard(10), makeCard(20), makeCard(30)];
+    const originalCard = cards[0];
+    const s = snap({ cards, currentIndex: 0, isFlipped: true });
+
+    const result = advanceOnRate(s, 0);
+
+    expect(result.currentIndex).toBe(0);
+    expect(result.isFlipped).toBe(false);
+    expect(result.cards[0].id).not.toBe(originalCard.id);
+    expect(result.cards[0].id).toBe(20); // card 20 slid into position 0
+    expect(result.cards[2].id).toBe(10); // rated card moved to end
+  });
+
+  test('Again on middle of 3 cards: index stays 1 but card is different', () => {
+    const cards = [makeCard(10), makeCard(20), makeCard(30)];
+    const originalCard = cards[1];
+    const s = snap({ cards, currentIndex: 1, isFlipped: true });
+
+    const result = advanceOnRate(s, 0);
+
+    expect(result.currentIndex).toBe(1);
+    expect(result.isFlipped).toBe(false);
+    expect(result.cards[1].id).not.toBe(originalCard.id);
+    expect(result.cards[1].id).toBe(30); // card 30 slid into position 1
+  });
+
+  test('Again on last card: index wraps to 0 and card is not the rated card', () => {
+    const cards = [makeCard(10), makeCard(20), makeCard(30)];
+    const originalCard = cards[2];
+    const s = snap({ cards, currentIndex: 2, isFlipped: true });
+
+    const result = advanceOnRate(s, 0);
+
+    expect(result.currentIndex).toBe(0);
+    expect(result.isFlipped).toBe(false);
+    expect(result.cards[0].id).not.toBe(originalCard.id);
+    expect(result.cards[0].id).toBe(10);
+  });
+
+  test('Again maintains correct card ordering after splice', () => {
+    const cards = [makeCard(1), makeCard(2), makeCard(3), makeCard(4), makeCard(5)];
+    const s = snap({ cards, currentIndex: 2, isFlipped: true });
+
+    const result = advanceOnRate(s, 0);
+
+    expect(result.currentIndex).toBe(2);
+    expect(result.cards.map(c => c.id)).toEqual([1, 2, 4, 5, 3]);
+  });
+});
+
 describe('example data should survive front→back flip', () => {
   /** The rule: clear example data only when the card index changes OR session ends.
    *  A front→back flip keeps the same card — example must persist so the

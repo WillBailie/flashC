@@ -594,7 +594,7 @@ export default function PracticeScreen({ navigation, route }: Props) {
       </View>
       <Animated.View style={styles.cardWrapper}>
         <Animated.View
-          key={currentIndex}
+          key={currentCard?.id ?? currentIndex}
           entering={reduceMotion ? undefined : FadeInUp.duration(250)}
           style={{ flex: 1, justifyContent: 'center', alignItems: 'center', width: '100%' }}
         >
