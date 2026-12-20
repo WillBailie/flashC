@@ -12,6 +12,7 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
+import { Ionicons } from '@expo/vector-icons';
 import { useTheme, typography, spacing, borderRadius } from '../constants/theme';
 import { SPRING_CONFIG, useReduceMotion } from '../utils/animation';
 
@@ -24,6 +25,9 @@ interface ButtonProps {
   disabled?: boolean;
   fullWidth?: boolean;
   style?: ViewStyle;
+  icon?: keyof typeof Ionicons.glyphMap;
+  /** `strong` uses the higher-contrast primary fill for light surfaces. */
+  tone?: 'default' | 'strong';
   accessibilityLabel?: string;
   accessibilityHint?: string;
 }
@@ -37,6 +41,8 @@ export function Button({
   disabled = false,
   fullWidth = false,
   style,
+  icon,
+  tone = 'default',
   accessibilityLabel,
   accessibilityHint,
 }: ButtonProps) {
@@ -71,7 +77,10 @@ export function Button({
       const s = sizeStyles[size];
 
       const variantStyles: Record<string, { bg: string; text: string; border?: string }> = {
-        primary: { bg: colors.primary, text: colors.textInverse },
+        primary: {
+          bg: tone === 'strong' ? colors.primaryStrong : colors.primary,
+          text: colors.textInverse,
+        },
         secondary: { bg: 'transparent', text: colors.primary, border: colors.primary },
         ghost: { bg: 'transparent', text: colors.textSecondary },
         danger: { bg: colors.danger, text: colors.textInverse },
@@ -100,8 +109,10 @@ export function Button({
         },
       });
     },
-    [colors, variant, size, disabled]
+    [colors, variant, size, disabled, tone]
   );
+
+  const iconSize = size === 'sm' ? 15 : size === 'lg' ? 18 : 16;
 
   return (
     <Animated.View style={[animatedStyle, style, fullWidth && { alignSelf: 'stretch' }]}>
@@ -121,6 +132,7 @@ export function Button({
       >
         {loading && <ActivityIndicator size="small" color={styles.text.color} />}
         <Text style={styles.text}>{title}</Text>
+        {icon ? <Ionicons name={icon} size={iconSize} color={styles.text.color} /> : null}
       </Pressable>
     </Animated.View>
   );

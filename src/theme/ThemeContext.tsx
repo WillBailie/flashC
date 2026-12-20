@@ -4,18 +4,28 @@ import { getThemeMode, setThemeMode } from '../utils/settings';
 
 export interface ColorScheme {
   primary: string;
+  /** Darker primary for filled controls/small text that must meet 4.5:1 on light surfaces. */
+  primaryStrong: string;
   secondary: string;
+  /** Darker secondary for sage-coloured labels, icons and small text. */
+  secondaryStrong: string;
   background: string;
   surface: string;
   surfaceVariant: string;
   text: string;
   textSecondary: string;
   textTertiary: string;
+  /** Readable muted body copy (passes AA on surface and background). */
+  textMuted: string;
+  /** Readable faint labels, hints and meta text (passes AA on surface). */
+  textFaint: string;
   textInverse: string;
   border: string;
   success: string;
   danger: string;
   warning: string;
+  /** Darker gold for small labels and icons on light surfaces. */
+  warningStrong: string;
   again: string;
   hard: string;
   good: string;
@@ -36,18 +46,23 @@ export interface ColorScheme {
 
 export const lightColors: ColorScheme = {
   primary: '#C45D3E',
+  primaryStrong: '#B75132',
   secondary: '#5B8A72',
+  secondaryStrong: '#426A56',
   background: '#FAF7F2',
   surface: '#FFFFFF',
   surfaceVariant: '#F5F0E9',
   text: '#2C2420',
   textSecondary: '#8C7E74',
   textTertiary: '#B5A899',
+  textMuted: '#72645A',
+  textFaint: '#7C6E63',
   textInverse: '#FFFFFF',
   border: '#EDE6DC',
   success: '#5B8A72',
   danger: '#D14D4D',
   warning: '#D4A03C',
+  warningStrong: '#805914',
   again: '#D14D4D',
   hard: '#D4A03C',
   good: '#5B8A72',
@@ -68,18 +83,23 @@ export const lightColors: ColorScheme = {
 
 export const darkColors: ColorScheme = {
   primary: '#00E5A0',
+  primaryStrong: '#00E5A0',
   secondary: '#3FB950',
+  secondaryStrong: '#65D979',
   background: '#08080D',
   surface: '#14141E',
   surfaceVariant: '#1A1A26',
   text: '#E8E6E3',
   textSecondary: '#6B6B7B',
   textTertiary: '#4A4A5A',
+  textMuted: '#A5A5B4',
+  textFaint: '#8D8D9D',
   textInverse: '#08080D',
   border: 'rgba(255,255,255,0.08)',
   success: '#3FB950',
   danger: '#FF4D5A',
   warning: '#F0A840',
+  warningStrong: '#F0A840',
   again: '#FF4D5A',
   hard: '#F0A840',
   good: '#3FB950',
@@ -168,6 +188,7 @@ export const spacing = {
   xs: 4,
   sm: 8,
   md: 14,
+  page: 16,
   lg: 20,
   xl: 28,
   xxl: 40,
@@ -202,5 +223,6 @@ export const borderRadius = {
   md: 12,
   lg: 16,
   xl: 24,
+  xxl: 28,
   full: 9999,
 };

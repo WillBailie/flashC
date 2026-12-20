@@ -46,6 +46,7 @@ describe('ColorScheme - light palette (Warm Minimal)', () => {
       'shadow', 'overlay', 'tabBarBackground', 'tabActive', 'tabInactive',
       'toastBackground', 'toastText', 'canvasAlpha',
       'headingFontFamily', 'numFontFamily', 'ringTrack', 'ringFill',
+      'primaryStrong', 'secondaryStrong', 'warningStrong', 'textMuted', 'textFaint',
     ];
     for (const key of requiredKeys) {
       expect(lightColors[key]).toBeDefined();
