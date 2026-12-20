@@ -5,6 +5,7 @@ import {
   MANDARIN_GOALS,
   MANDARIN_LESSONS,
   MANDARIN_PACK,
+  MANDARIN_RETURN_CHALLENGES,
   getMandarinGoal,
   getMandarinLesson,
   getOrderedMandarinLessons,
@@ -310,5 +311,54 @@ describe('the three-goal Mandarin starter curriculum', () => {
       'zh-cafe-01',
       'zh-intro-01',
     ]);
+  });
+
+  test('every can-do has a changed-context return challenge on its own movable step', () => {
+    const allCanDoIds = MANDARIN_LESSONS.flatMap((lesson) =>
+      lesson.canDos.map((canDo) => canDo.id)
+    );
+    expect(MANDARIN_RETURN_CHALLENGES.map((challenge) => challenge.canDoId).sort()).toEqual(
+      [...allCanDoIds].sort()
+    );
+    for (const challenge of MANDARIN_RETURN_CHALLENGES) {
+      const lesson = MANDARIN_LESSONS.find((item) => item.id === challenge.lessonId);
+      expect(lesson).toBeDefined();
+      expect(lesson!.phrases[challenge.targetPhraseKey]).toBeDefined();
+      expect(lesson!.canDos.some((canDo) => canDo.id === challenge.canDoId)).toBe(true);
+      const workingStep = lesson!.steps.find(
+        (step) =>
+          (step.kind === 'build' || step.kind === 'speak') &&
+          step.itemKey === challenge.targetPhraseKey &&
+          step.canDoIds.includes(challenge.canDoId)
+      );
+      expect(workingStep).toBeDefined();
+      if (workingStep?.kind === 'speak') {
+        expect(challenge.scenario).not.toBe(workingStep.scenario);
+      }
+      expect(challenge.scenario.length).toBeGreaterThan(10);
+      expect(challenge.prompt.length).toBeGreaterThan(4);
+      expect(challenge.tip.length).toBeGreaterThan(4);
+    }
+  });
+
+  test('every build step has a valid cloze variant and every speaking step has a speech focus', () => {
+    const buildSteps = MANDARIN_LESSONS.flatMap((item) => item.steps).filter(
+      (step) => step.kind === 'build'
+    );
+    expect(buildSteps.length).toBeGreaterThan(0);
+    for (const step of buildSteps) {
+      expect(step.cloze).toBeDefined();
+      expect(`${step.cloze!.before}${step.cloze!.answer}${step.cloze!.after}`).toBe(step.answer);
+      expect(step.cloze!.answer.length).toBeGreaterThan(0);
+    }
+    const speakSteps = MANDARIN_LESSONS.flatMap((item) => item.steps).filter(
+      (step) => step.kind === 'speak'
+    );
+    for (const step of speakSteps) {
+      expect(step.speechTip?.length ?? 0).toBeGreaterThan(20);
+      expect(
+        MANDARIN_LESSONS.some((item) => Boolean(item.phrases[step.targetPhraseKey]))
+      ).toBe(true);
+    }
   });
 });

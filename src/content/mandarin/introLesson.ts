@@ -117,21 +117,25 @@ export const MANDARIN_INTRO_LESSON: LessonDefinition = {
       id: 'exchange_names',
       title: 'Ask someone’s name',
       statement: 'I can ask 你叫什么名字？ to start a conversation.',
+      recognitionPhraseKeys: ['whats_your_name', 'my_name'],
     },
     {
       id: 'ask_background',
       title: 'Ask where someone is from',
       statement: 'I can understand 你是哪国人？ and ask it myself.',
+      recognitionPhraseKeys: ['where_from', 'im_british'],
     },
     {
       id: 'be_friendly',
       title: 'Say “Nice to meet you”',
       statement: 'I can say 很高兴认识你。 when I meet someone.',
+      recognitionPhraseKeys: ['nice_to_meet'],
     },
     {
       id: 'make_friends',
       title: 'Keep the conversation going',
       statement: 'I can tell someone 我想练习中文。',
+      recognitionPhraseKeys: ['practice_chinese'],
     },
   ],
   steps: [
@@ -182,6 +186,7 @@ export const MANDARIN_INTRO_LESSON: LessonDefinition = {
       prompt: 'Make this question: “What’s your name?”',
       tokens: ['名字', '你', '？', '叫', '什么'],
       answer: '你叫什么名字？',
+      cloze: { before: '你叫什么', after: '？', answer: '名字' },
       explanation:
         '你叫什么名字？ — Nǐ jiào shénme míngzi? 你 (you) + 叫 (be called) + 什么 (what) + 名字 (name).',
       audioKey: 'whats_your_name',
@@ -196,6 +201,7 @@ export const MANDARIN_INTRO_LESSON: LessonDefinition = {
       prompt: 'Make this question: “Where are you from?”',
       tokens: ['人', '？', '哪', '你是', '国'],
       answer: '你是哪国人？',
+      cloze: { before: '你是哪', after: '人？', answer: '国' },
       explanation:
         '你是哪国人？ — Nǐ shì nǎ guó rén? 你 (you) + 是 (are) + 哪 (which) + 国 (country) + 人 (person).',
       audioKey: 'where_from',
@@ -228,6 +234,7 @@ export const MANDARIN_INTRO_LESSON: LessonDefinition = {
       prompt: 'Make this sentence: “Nice to meet you.”',
       tokens: ['认识', '。', '高兴', '你', '很'],
       answer: '很高兴认识你。',
+      cloze: { before: '很', after: '认识你。', answer: '高兴' },
       explanation:
         '很高兴认识你。 — Hěn gāoxìng rènshi nǐ. 很 (very) + 高兴 (happy) + 认识 (meet) + 你 (you).',
       audioKey: 'nice_to_meet',
@@ -244,6 +251,8 @@ export const MANDARIN_INTRO_LESSON: LessonDefinition = {
         'Xiaoyu asks: 你是哪国人？ You answer, then change the topic to why you are here.',
       prompt: 'Tell Xiaoyu: “I want to practise Mandarin.”',
       targetPhraseKey: 'practice_chinese',
+      speechTip:
+        'Link 练习 (liànxí) into one smooth beat; keep 想 (xiǎng) low and long.',
       tip: 'Start with 我想 (wǒ xiǎng) — “I want to”.',
       capability: 'speaking',
       canDoIds: ['make_friends'],

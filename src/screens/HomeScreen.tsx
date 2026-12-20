@@ -684,6 +684,15 @@ export default function HomeScreen({ navigation }: Props) {
           onStartReview={(deckId, deckName) =>
             navigation.navigate('Practice', { deckId, deckName, mode: 'daily' })
           }
+          onStartReturnCheck={(lessonId, stepId, canDoId, modality) =>
+            navigation.navigate('ReturnCheck', {
+              lessonId,
+              stepId,
+              canDoId,
+              modality,
+            })
+          }
+          onOpenProgress={() => navigation.navigate('CanDoPath')}
         />
       )}
       {/* ——— Hero ——— */}

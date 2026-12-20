@@ -5,6 +5,11 @@ export {
 export { MANDARIN_INTRO_LESSON } from './introLesson';
 export { MANDARIN_TRANSIT_LESSON } from './transitLesson';
 export {
+  MANDARIN_RETURN_CHALLENGES,
+  getMandarinReturnChallenge,
+} from './returnChallenges';
+export type { MandarinReturnChallenge } from './returnChallenges';
+export {
   DEFAULT_MANDARIN_GOAL_ID,
   MANDARIN_GOALS,
   MANDARIN_LESSONS,

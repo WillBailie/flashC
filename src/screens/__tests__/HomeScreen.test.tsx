@@ -27,6 +27,8 @@ jest.mock('../../services/mandarinPlan', () => ({
     goalTitle: 'Order at a café',
     fallbackMinutes: 5,
     stretch: null,
+    reason: 'Your chosen goal is Order at a café. Coffee or tea, please is the next mission.',
+    alternatives: [],
   }),
 }));
 

@@ -5,7 +5,8 @@ import { useTheme, spacing, borderRadius, typography, withAlpha } from '../const
 import { useTranslation } from '../i18n/TranslationContext';
 import { Button } from './Button';
 import { AudioButton } from './AudioButton';
-import { MandarinTodayPlan } from '../services/mandarinPlan';
+import { MandarinPlanAlternative, MandarinTodayPlan } from '../services/mandarinPlan';
+import { CapabilityModality } from '../services/capabilityEngine';
 import { addLocalDays, toLocalDateKey } from '../utils/dates';
 import { getMandarinAudio } from '../content/mandarin';
 
@@ -13,9 +14,16 @@ interface MandarinTodayCardProps {
   plan: MandarinTodayPlan;
   onStartLesson: (lessonId: string) => void;
   onStartReview: (deckId: number, deckName: string) => void;
+  onStartReturnCheck: (
+    lessonId: string,
+    stepId: string,
+    canDoId: string,
+    modality: 'writing' | 'speaking'
+  ) => void;
   onStartFallback: (lessonId: string) => void;
   onSetup: () => void;
   onEditPlan: () => void;
+  onOpenProgress: () => void;
 }
 
 const LESSON_CHIPS = [
@@ -28,9 +36,11 @@ export function MandarinTodayCard({
   plan,
   onStartLesson,
   onStartReview,
+  onStartReturnCheck,
   onStartFallback,
   onSetup,
   onEditPlan,
+  onOpenProgress,
 }: MandarinTodayCardProps) {
   const { colors } = useTheme();
   const { t, language } = useTranslation();
@@ -160,6 +170,19 @@ export function MandarinTodayCard({
       lineHeight: typography.fontSize.xs * typography.lineHeight.normal,
       marginBottom: spacing.md,
     },
+    reasonRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: spacing.xs,
+      marginTop: spacing.sm,
+      marginBottom: spacing.sm,
+    },
+    reasonText: {
+      flex: 1,
+      fontSize: typography.fontSize.xs,
+      lineHeight: typography.fontSize.xs * typography.lineHeight.normal,
+      color: colors.textSecondary,
+    },
     fallbackLink: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -224,6 +247,60 @@ export function MandarinTodayCard({
       color: colors.textSecondary,
       marginTop: spacing.sm,
     },
+    progressLink: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      alignSelf: 'flex-start',
+      gap: spacing.xs,
+      marginTop: spacing.md,
+      paddingVertical: spacing.xs,
+    },
+    progressLinkText: {
+      fontSize: typography.fontSize.sm,
+      fontWeight: typography.fontWeight.semibold,
+      color: colors.primary,
+    },
+    alternativesBlock: {
+      marginTop: spacing.md,
+      paddingTop: spacing.md,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+      gap: spacing.xs,
+    },
+    alternativesLabel: {
+      fontSize: typography.fontSize.xs,
+      fontWeight: typography.fontWeight.bold,
+      letterSpacing: 0.8,
+      textTransform: 'uppercase',
+      color: colors.textSecondary,
+      marginBottom: spacing.xs,
+    },
+    alternativeRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      paddingVertical: spacing.xs,
+    },
+    alternativeIcon: {
+      width: 30,
+      height: 30,
+      borderRadius: borderRadius.md,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.surfaceVariant,
+    },
+    alternativeCopy: { flex: 1 },
+    alternativeTitle: {
+      fontSize: typography.fontSize.sm,
+      fontWeight: typography.fontWeight.bold,
+      color: colors.text,
+    },
+    alternativeReason: {
+      fontSize: typography.fontSize.xs,
+      lineHeight: typography.fontSize.xs * typography.lineHeight.normal,
+      color: colors.textSecondary,
+      marginTop: 2,
+    },
   }), [colors]);
 
   if (plan.kind === 'setup') {
@@ -242,28 +319,125 @@ export function MandarinTodayCard({
     );
   }
 
-  const stretchBlock = plan.stretch ? (
-    <View style={styles.stretchBlock}>
-      <View style={styles.stretchHeader}>
-        <Ionicons name="sparkles-outline" size={14} color={colors.secondary} />
-        <Text style={styles.stretchEyebrow}>{t('today.stretchTitle')}</Text>
-        <Text style={styles.stretchGoal}>{plan.stretch.goalTitle}</Text>
+  const progressLink = (
+    <Pressable
+      style={styles.progressLink}
+      onPress={onOpenProgress}
+      accessibilityRole="button"
+      accessibilityLabel={t('today.viewProgress')}
+    >
+      <Ionicons name="ribbon-outline" size={15} color={colors.primary} />
+      <Text style={styles.progressLinkText}>{t('today.viewProgress')}</Text>
+      <Ionicons name="chevron-forward" size={14} color={colors.primary} />
+    </Pressable>
+  );
+
+  const startReturnCheck = (
+    lessonId: string | undefined,
+    stepId: string | undefined,
+    canDoId: string | undefined,
+    modality: CapabilityModality | undefined
+  ) => {
+    if (
+      lessonId &&
+      stepId &&
+      canDoId &&
+      (modality === 'writing' || modality === 'speaking')
+    ) {
+      onStartReturnCheck(lessonId, stepId, canDoId, modality);
+    }
+  };
+
+  const openAlternative = (alternative: MandarinPlanAlternative) => {
+    if (alternative.kind === 'review') {
+      if (alternative.deckId !== undefined) {
+        onStartReview(alternative.deckId, alternative.deckName ?? 'Mandarin Starter');
+      }
+      return;
+    }
+    if (alternative.kind === 'return') {
+      startReturnCheck(
+        alternative.lessonId,
+        alternative.stepId,
+        alternative.canDoId,
+        alternative.modality
+      );
+      return;
+    }
+    if (alternative.lessonId) onStartLesson(alternative.lessonId);
+  };
+
+  const alternateOptions = plan.alternatives ?? [];
+  const alternativesBlock =
+    alternateOptions.length > 0 ? (
+      <View style={styles.alternativesBlock}>
+        <Text style={styles.alternativesLabel}>{t('today.otherOptions')}</Text>
+        {alternateOptions.map((alternative) => (
+          <Pressable
+            key={`${alternative.kind}-${alternative.lessonId ?? alternative.deckId ?? alternative.title}`}
+            style={styles.alternativeRow}
+            onPress={() => openAlternative(alternative)}
+            accessibilityRole="button"
+            accessibilityLabel={alternative.title}
+          >
+            <View style={styles.alternativeIcon}>
+              <Ionicons
+                name={
+                  alternative.kind === 'review'
+                    ? 'repeat-outline'
+                    : alternative.kind === 'return'
+                      ? 'refresh-circle-outline'
+                      : 'book-outline'
+                }
+                size={16}
+                color={colors.textSecondary}
+              />
+            </View>
+            <View style={styles.alternativeCopy}>
+              <Text style={styles.alternativeTitle}>{alternative.title}</Text>
+              <Text style={styles.alternativeReason}>{alternative.reason}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color={colors.border} />
+          </Pressable>
+        ))}
       </View>
-      <View style={styles.stretchRow}>
-        <View style={styles.stretchCopy}>
-          <Text style={styles.stretchHanzi}>{plan.stretch.hanzi}</Text>
-          <Text style={styles.stretchPinyin}>{plan.stretch.pinyin}</Text>
-          <Text style={styles.stretchEnglish}>{plan.stretch.english}</Text>
+    ) : null;
+
+  const stretchBlock = (
+    <>
+      {alternativesBlock}
+      {plan.stretch ? (
+        <View style={styles.stretchBlock}>
+          <View style={styles.stretchHeader}>
+            <Ionicons name="sparkles-outline" size={14} color={colors.secondary} />
+            <Text style={styles.stretchEyebrow}>{t('today.stretchTitle')}</Text>
+            <Text style={styles.stretchGoal}>{plan.stretch.goalTitle}</Text>
+          </View>
+          <View style={styles.stretchRow}>
+            <View style={styles.stretchCopy}>
+              <Text style={styles.stretchHanzi}>{plan.stretch.hanzi}</Text>
+              <Text style={styles.stretchPinyin}>{plan.stretch.pinyin}</Text>
+              <Text style={styles.stretchEnglish}>{plan.stretch.english}</Text>
+            </View>
+            <AudioButton
+              source={getMandarinAudio(plan.stretch.audioKey)}
+              compact
+              label={plan.stretch.hanzi}
+            />
+          </View>
+          <Text style={styles.stretchNote}>{t('today.stretchNote')}</Text>
         </View>
-        <AudioButton
-          source={getMandarinAudio(plan.stretch.audioKey)}
-          compact
-          label={plan.stretch.hanzi}
-        />
-      </View>
-      <Text style={styles.stretchNote}>{t('today.stretchNote')}</Text>
+      ) : null}
+      {progressLink}
+    </>
+  );
+
+  const reasonBlock = (
+    <View style={styles.reasonRow}>
+      <Ionicons name="compass-outline" size={14} color={colors.textSecondary} />
+      <Text style={styles.reasonText}>{plan.reason}</Text>
     </View>
-  ) : null;
+  );
 
   if (plan.kind === 'lesson') {
     return (
@@ -277,6 +451,7 @@ export function MandarinTodayCard({
         </View>
         <Text style={styles.title}>{plan.title}</Text>
         <Text style={styles.subtitle}>{plan.subtitle}</Text>
+        {reasonBlock}
         <View style={styles.chipRow}>
           {LESSON_CHIPS.map((key) => (
             <View key={key} style={styles.chip}>
@@ -331,6 +506,48 @@ export function MandarinTodayCard({
     );
   }
 
+  if (plan.kind === 'return') {
+    return (
+      <View style={styles.card}>
+        <View style={[styles.accentLine, { backgroundColor: colors.secondary }]} />
+        <View style={styles.eyebrowRow}>
+          <View style={[styles.eyebrowDot, { backgroundColor: colors.secondary }]} />
+          <Text style={[styles.eyebrow, { color: colors.secondary }]}>
+            {t('today.eyebrowReturn')}
+          </Text>
+        </View>
+        <Text style={styles.title}>{plan.title}</Text>
+        <Text style={styles.subtitle}>{plan.subtitle}</Text>
+        {reasonBlock}
+        <View style={styles.actionRow}>
+          <View style={{ flex: 1 }}>
+            <Button
+              title={t('today.startReturn')}
+              onPress={() =>
+                onStartReturnCheck(
+                  plan.lessonId,
+                  plan.stepId,
+                  plan.canDoId,
+                  plan.modality === 'speaking' ? 'speaking' : 'writing'
+                )
+              }
+              fullWidth
+            />
+          </View>
+          <Pressable
+            style={styles.editLink}
+            onPress={onEditPlan}
+            accessibilityRole="button"
+            accessibilityLabel={t('today.editPlan')}
+          >
+            <Text style={styles.editLinkText}>{t('today.editPlan')}</Text>
+          </Pressable>
+        </View>
+        {stretchBlock}
+      </View>
+    );
+  }
+
   if (plan.kind === 'review') {
     return (
       <View style={styles.card}>
@@ -345,6 +562,7 @@ export function MandarinTodayCard({
         <Text style={styles.subtitle}>
           {t('today.reviewBody', { count: String(plan.dueCount) })}
         </Text>
+        {reasonBlock}
         <View style={styles.chipRow}>
           <View style={styles.chip}>
             <Ionicons name="repeat-outline" size={12} color={colors.textSecondary} />
@@ -407,6 +625,7 @@ export function MandarinTodayCard({
             })
           : t('today.doneNoScheduled')}
       </Text>
+      {reasonBlock}
       <View style={styles.proofList}>
         {plan.independentCanDos.map((title) => (
           <View key={title} style={styles.proofRow}>

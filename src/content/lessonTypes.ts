@@ -63,6 +63,8 @@ export interface BuildStep extends BaseStep {
   prompt: string;
   tokens: string[];
   answer: string;
+  /** Optional fill-in-the-blank variant. before + answer + after = answer. */
+  cloze?: { before: string; after: string; answer: string };
   explanation: string;
   audioKey?: string;
   capability: 'recall';
@@ -76,6 +78,7 @@ export interface SpeakStep extends BaseStep {
   prompt: string;
   targetPhraseKey: string;
   tip?: string;
+  speechTip?: string;
   capability: 'speaking';
   canDoIds: string[];
   itemKey: string;
@@ -93,6 +96,8 @@ export interface LessonCanDo {
   id: string;
   title: string;
   statement: string;
+  /** Target phrases whose review-card success supports recognition. */
+  recognitionPhraseKeys?: string[];
 }
 
 export interface LessonDefinition {

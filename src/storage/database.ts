@@ -1482,6 +1482,29 @@ export async function getLessonAttempts(sessionId: string): Promise<LessonAttemp
   }));
 }
 
+export async function getAllLessonAttempts(): Promise<LessonAttempt[]> {
+  const database = await getDatabase();
+  const rows = await database.getAllAsync<LessonAttemptRow>(
+    'SELECT * FROM lesson_attempts ORDER BY attempted_at ASC, id ASC'
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    sessionId: row.session_id,
+    lessonId: row.lesson_id,
+    stepId: row.step_id,
+    itemKey: row.item_key,
+    capability: row.capability,
+    format: row.format,
+    correct: row.correct === null ? null : Boolean(row.correct),
+    score: row.score,
+    usedSupport: Boolean(row.used_support),
+    response: row.response,
+    feedback: row.feedback,
+    attemptedAt: row.attempted_at,
+    durationMs: row.duration_ms,
+  }));
+}
+
 export async function completeLessonSession(
   sessionId: string,
   input: {
@@ -1669,6 +1692,22 @@ export async function getCanDoEvidence(sessionId: string): Promise<CanDoEvidence
   const rows = await database.getAllAsync<CanDoEvidenceRow>(
     'SELECT * FROM can_do_evidence WHERE session_id = ? ORDER BY id ASC',
     [sessionId]
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    canDoId: row.can_do_id,
+    lessonId: row.lesson_id,
+    sessionId: row.session_id,
+    status: row.status as CanDoEvidenceStatus,
+    evidence: row.evidence,
+    createdAt: row.created_at,
+  }));
+}
+
+export async function getAllCanDoEvidence(): Promise<CanDoEvidence[]> {
+  const database = await getDatabase();
+  const rows = await database.getAllAsync<CanDoEvidenceRow>(
+    'SELECT * FROM can_do_evidence ORDER BY created_at ASC, id ASC'
   );
   return rows.map((row) => ({
     id: row.id,

@@ -187,6 +187,80 @@ describe('LessonScreen', () => {
     expect(screen.getByText('你好！你叫什么名字？')).toBeTruthy();
   });
 
+  it('gives one targeted hint when the build order is wrong and keeps retry open', async () => {
+    const screen = await renderLesson();
+    await screen.findByText('Your first café mission');
+    await fireEvent.press(screen.getByText('lesson.continue'));
+    await screen.findByText('A café exchange');
+    await fireEvent.press(screen.getByText('lesson.continue'));
+    await screen.findByText('One pattern, two drinks');
+    await fireEvent.press(screen.getByText('lesson.continue'));
+    await screen.findByText('Build the order');
+
+    for (const token of ['茶', '我', '要', '一', '杯', '。']) {
+      await fireEvent.press(screen.getByText(token));
+    }
+    await fireEvent.press(screen.getByText('lesson.check'));
+    expect(screen.getByText('lesson.buildHint.word_order')).toBeTruthy();
+    expect(screen.getByText('lesson.keepBuilding')).toBeTruthy();
+  });
+
+  it('accepts a typed sentence with keyboard punctuation and records the typed format', async () => {
+    const screen = await renderLesson();
+    await screen.findByText('Your first café mission');
+    await fireEvent.press(screen.getByText('lesson.continue'));
+    await screen.findByText('A café exchange');
+    await fireEvent.press(screen.getByText('lesson.continue'));
+    await screen.findByText('One pattern, two drinks');
+    await fireEvent.press(screen.getByText('lesson.continue'));
+    await screen.findByText('Build the order');
+
+    await fireEvent.press(screen.getByText('lesson.format.typed'));
+    const input = screen.getByPlaceholderText('lesson.typedPlaceholder');
+    await fireEvent.changeText(input, ' 我要一杯茶. ');
+    await fireEvent.press(screen.getByText('lesson.check'));
+    expect(screen.getByText('lesson.buildCorrectTitle')).toBeTruthy();
+    await fireEvent.press(screen.getByText('lesson.continue'));
+    await waitFor(() => {
+      expect(mockedRecordAttempt).toHaveBeenCalledWith(
+        expect.objectContaining({
+          stepId: 'build_tea',
+          format: 'typed',
+          correct: true,
+          usedSupport: false,
+        })
+      );
+    });
+  });
+
+  it('fills the cloze blank and records the cloze format', async () => {
+    const screen = await renderLesson();
+    await screen.findByText('Your first café mission');
+    await fireEvent.press(screen.getByText('lesson.continue'));
+    await screen.findByText('A café exchange');
+    await fireEvent.press(screen.getByText('lesson.continue'));
+    await screen.findByText('One pattern, two drinks');
+    await fireEvent.press(screen.getByText('lesson.continue'));
+    await screen.findByText('Build the order');
+
+    await fireEvent.press(screen.getByText('lesson.format.cloze'));
+    const input = screen.getByPlaceholderText('lesson.clozePlaceholder');
+    await fireEvent.changeText(input, '茶');
+    await fireEvent.press(screen.getByText('lesson.check'));
+    expect(screen.getByText('lesson.buildCorrectTitle')).toBeTruthy();
+    await fireEvent.press(screen.getByText('lesson.continue'));
+    await waitFor(() => {
+      expect(mockedRecordAttempt).toHaveBeenCalledWith(
+        expect.objectContaining({
+          stepId: 'build_tea',
+          format: 'cloze',
+          correct: true,
+          usedSupport: false,
+        })
+      );
+    });
+  });
+
   it('completes the full 10-minute path with first-try evidence and a proof', async () => {
     const screen = await renderLesson();
     await screen.findByText('Your first café mission');

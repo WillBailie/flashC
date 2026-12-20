@@ -102,16 +102,19 @@ export const MANDARIN_CAFE_LESSON: LessonDefinition = {
       id: 'order_drink',
       title: 'Order a drink',
       statement: 'I can use 我要一杯… to order a drink.',
+      recognitionPhraseKeys: ['hello', 'order_coffee', 'order_tea'],
     },
     {
       id: 'ask_price',
       title: 'Ask the price',
       statement: 'I can ask 多少钱？ when I need the price.',
+      recognitionPhraseKeys: ['how_much'],
     },
     {
       id: 'handle_followup',
       title: 'Handle “for here or to go?”',
       statement: 'I can understand the question and answer 带走，谢谢。',
+      recognitionPhraseKeys: ['for_here', 'to_go'],
     },
   ],
   steps: [
@@ -162,6 +165,7 @@ export const MANDARIN_CAFE_LESSON: LessonDefinition = {
       prompt: 'Make this sentence: “I’d like a cup of tea.”',
       tokens: ['茶', '我', '。', '杯', '要', '一'],
       answer: '我要一杯茶。',
+      cloze: { before: '我要一杯', after: '。', answer: '茶' },
       explanation:
         '我要一杯茶。 — Wǒ yào yì bēi chá. 我 (I) + 要 (want) + 一杯 (one cup) + 茶 (tea).',
       audioKey: 'order_tea',
@@ -176,6 +180,7 @@ export const MANDARIN_CAFE_LESSON: LessonDefinition = {
       prompt: 'Make this sentence: “How much is it?”',
       tokens: ['钱', '？', '多少'],
       answer: '多少钱？',
+      cloze: { before: '', after: '钱？', answer: '多少' },
       explanation:
         '多少钱？ — Duōshao qián? 多少 (how much / how many) + 钱 (money).',
       audioKey: 'how_much',
@@ -210,6 +215,8 @@ export const MANDARIN_CAFE_LESSON: LessonDefinition = {
         'You have ordered a coffee. The café worker asks: 您在这儿喝还是带走？',
       prompt: 'You want it to go. Say your answer in Mandarin.',
       targetPhraseKey: 'to_go',
+      speechTip:
+        'Keep 带走 (dài zǒu) as two quick beats, then soften 谢谢 (xièxie).',
       tip: 'Start with 带走 (dài zǒu) — “take away.”',
       capability: 'speaking',
       canDoIds: ['handle_followup'],

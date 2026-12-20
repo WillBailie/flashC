@@ -16,9 +16,11 @@ import SettingsScreen from '../screens/SettingsScreen';
 import ImportScreen from '../screens/ImportScreen';
 import TemplateListScreen from '../screens/TemplateListScreen';
 import StatsScreen from '../screens/StatsScreen';
+import CanDoPathScreen from '../screens/CanDoPathScreen';
 import ExportScreen from '../screens/ExportScreen';
 import MandarinOnboardingScreen from '../screens/MandarinOnboardingScreen';
 import LessonScreen from '../screens/LessonScreen';
+import ReturnCheckScreen from '../screens/ReturnCheckScreen';
 import * as Notifications from 'expo-notifications';
 import { initializeNotificationHandler, scheduleDailyReminder } from '../utils/notifications';
 import { getNotificationsEnabled, getNotificationHour, getNotificationMinute } from '../utils/settings';
@@ -32,9 +34,16 @@ export type RootStackParamList = {
   Import: undefined;
   TemplateList: undefined;
   Stats: undefined;
+  CanDoPath: undefined;
   Export: undefined;
   MandarinOnboarding: { edit?: boolean } | undefined;
   Lesson: { lessonId?: string; quick?: boolean } | undefined;
+  ReturnCheck: {
+    lessonId: string;
+    stepId: string;
+    canDoId: string;
+    modality: 'writing' | 'speaking';
+  };
 };
 
 export type TabParamList = {
@@ -160,6 +169,11 @@ export default function AppNavigator() {
           options={{ headerBackTitle: 'Back' }}
         />
         <Stack.Screen
+          name="CanDoPath"
+          component={CanDoPathScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
           name="Export"
           component={ExportScreen}
           options={{ headerBackTitle: 'Back' }}
@@ -172,6 +186,11 @@ export default function AppNavigator() {
         <Stack.Screen
           name="Lesson"
           component={LessonScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="ReturnCheck"
+          component={ReturnCheckScreen}
           options={{ headerShown: false }}
         />
       </Stack.Navigator>

@@ -36,9 +36,11 @@ jest.mock('../../utils/animation', () => ({
 const callbacks = {
   onStartLesson: jest.fn(),
   onStartReview: jest.fn(),
+  onStartReturnCheck: jest.fn(),
   onStartFallback: jest.fn(),
   onSetup: jest.fn(),
   onEditPlan: jest.fn(),
+  onOpenProgress: jest.fn(),
 };
 
 const lessonPlan: MandarinTodayPlan = {
@@ -53,6 +55,19 @@ const lessonPlan: MandarinTodayPlan = {
   goalTitle: 'Order at a café',
   fallbackMinutes: 5,
   stretch: null,
+  reason: 'Your chosen goal is Order at a café. This is the next mission.',
+  alternatives: [
+    {
+      kind: 'review',
+      title: 'Review 2 due phrases',
+      minutes: 3,
+      reason: '2 phrases are due today. Review comes from forgetting risk.',
+      score: 0.63,
+      deckId: 7,
+      deckName: 'Mandarin Starter',
+      dueCount: 2,
+    },
+  ],
 };
 
 describe('MandarinTodayCard', () => {
@@ -65,7 +80,7 @@ describe('MandarinTodayCard', () => {
     expect(screen.getByText('Coffee or tea, please')).toBeTruthy();
     expect(screen.getByText('today.eyebrowLesson:10')).toBeTruthy();
     expect(screen.getByText(/today\.lessonProgress:0,3/)).toBeTruthy();
-    expect(screen.getByText(/Order at a café/)).toBeTruthy();
+    expect(screen.getAllByText(/Order at a café/).length).toBeGreaterThan(0);
 
     await fireEvent.press(screen.getByText('today.startLesson'));
     expect(callbacks.onStartLesson).toHaveBeenCalledWith('zh-cafe-01');
@@ -75,6 +90,13 @@ describe('MandarinTodayCard', () => {
 
     await fireEvent.press(screen.getByText('today.shortOnTime:5'));
     expect(callbacks.onStartFallback).toHaveBeenCalledWith('zh-cafe-01');
+
+    await fireEvent.press(screen.getByText('today.viewProgress'));
+    expect(callbacks.onOpenProgress).toHaveBeenCalled();
+
+    expect(screen.getByText('today.otherOptions')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Review 2 due phrases'));
+    expect(callbacks.onStartReview).toHaveBeenCalledWith(7, 'Mandarin Starter');
   });
 
   it('shows a done state with honest can-do evidence', async () => {
@@ -91,6 +113,8 @@ describe('MandarinTodayCard', () => {
       needsPracticeCanDos: [],
       nextReviewDate: nextReview.toISOString(),
       nextReviewCount: 6,
+      reason: 'All three goals are complete and no reviews are due today.',
+      alternatives: [],
       stretch: {
         goalId: 'first-trip-cafe',
         goalTitle: 'Order at a café',
@@ -111,5 +135,37 @@ describe('MandarinTodayCard', () => {
     expect(screen.getByText('today.doneNextReview:today.whenTomorrow,6')).toBeTruthy();
     expect(screen.getByText('today.stretchTitle')).toBeTruthy();
     expect(screen.getByText('您在这儿喝还是带走？')).toBeTruthy();
+  });
+
+  it('opens a return check in its new scenario instead of replaying the lesson', async () => {
+    const returnPlan: MandarinTodayPlan = {
+      kind: 'return',
+      lessonId: 'zh-cafe-01',
+      title: 'Coffee or tea, please',
+      subtitle: 'Order a drink and handle the café follow-up.',
+      minutes: 10,
+      goalId: 'first-trip-cafe',
+      goalTitle: 'Order at a café',
+      daysSince: 4,
+      canDoId: 'order_drink',
+      canDoTitle: 'Order a drink',
+      modality: 'writing',
+      stepId: 'build_tea',
+      stretch: null,
+      reason: 'It has been 4 days since your last clean proof. A return check protects an independent skill before it fades.',
+      alternatives: [],
+    };
+    const screen = await renderWithTheme(
+      <MandarinTodayCard plan={returnPlan} {...callbacks} />
+    );
+    expect(screen.getByText('today.startReturn')).toBeTruthy();
+    await fireEvent.press(screen.getByText('today.startReturn'));
+    expect(callbacks.onStartReturnCheck).toHaveBeenCalledWith(
+      'zh-cafe-01',
+      'build_tea',
+      'order_drink',
+      'writing'
+    );
+    expect(callbacks.onStartLesson).not.toHaveBeenCalled();
   });
 });

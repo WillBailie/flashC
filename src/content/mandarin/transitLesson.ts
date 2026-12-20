@@ -96,21 +96,25 @@ export const MANDARIN_TRANSIT_LESSON: LessonDefinition = {
       id: 'ask_route',
       title: 'Ask where the subway is',
       statement: 'I can say 打扰一下，地铁站在哪里？ to ask for the way.',
+      recognitionPhraseKeys: ['excuse_where_subway'],
     },
     {
       id: 'follow_directions',
       title: 'Follow simple directions',
       statement: 'I can understand 一直往前走。 and 在路口左转。',
+      recognitionPhraseKeys: ['go_straight', 'turn_left', 'five_min_walk'],
     },
     {
       id: 'check_distance',
       title: 'Check how far it is',
       statement: 'I can ask 远吗？ before I set off.',
+      recognitionPhraseKeys: ['how_far', 'five_min_walk'],
     },
     {
       id: 'confirm_and_thank',
       title: 'Confirm and thank someone',
       statement: 'I can say 明白了，谢谢！ to close the conversation.',
+      recognitionPhraseKeys: ['got_it_thanks'],
     },
   ],
   steps: [
@@ -161,6 +165,7 @@ export const MANDARIN_TRANSIT_LESSON: LessonDefinition = {
       prompt: 'Make this request: “Excuse me, where is the subway station?”',
       tokens: ['哪里', '？', '地铁站', '打扰一下', '在', '，'],
       answer: '打扰一下，地铁站在哪里？',
+      cloze: { before: '打扰一下，地铁站在', after: '？', answer: '哪里' },
       explanation:
         '打扰一下，地铁站在哪里？ — Dǎrǎo yíxià, dìtiě zhàn zài nǎlǐ? 地铁站 (subway station) + 在 (at) + 哪里 (where).',
       audioKey: 'excuse_where_subway',
@@ -175,6 +180,7 @@ export const MANDARIN_TRANSIT_LESSON: LessonDefinition = {
       prompt: 'Make this direction: “Go straight ahead.”',
       tokens: ['前', '。', '直', '往', '走', '一'],
       answer: '一直往前走。',
+      cloze: { before: '一直往', after: '走。', answer: '前' },
       explanation:
         '一直往前走。 — Yìzhí wǎng qián zǒu. 一直 (straight) + 往 (towards) + 前 (forward) + 走 (walk).',
       audioKey: 'go_straight',
@@ -189,6 +195,7 @@ export const MANDARIN_TRANSIT_LESSON: LessonDefinition = {
       prompt: 'Make this question: “Is it far?”',
       tokens: ['吗', '？', '远'],
       answer: '远吗？',
+      cloze: { before: '', after: '吗？', answer: '远' },
       explanation:
         '远吗？ — Yuǎn ma? 远 (far) + 吗 (question particle). The tone rises at the end.',
       audioKey: 'how_far',
@@ -219,6 +226,8 @@ export const MANDARIN_TRANSIT_LESSON: LessonDefinition = {
         'The passer-by says: 一直往前走，到路口左转。走五分钟就到了。',
       prompt: 'Show you understood and thank them.',
       targetPhraseKey: 'got_it_thanks',
+      speechTip:
+        'Say 明白了 (míngbai le) as one phrase, then let 谢谢 (xièxie) fall lightly.',
       tip: 'Start with 明白了 (míngbai le) — “got it.”',
       capability: 'speaking',
       canDoIds: ['confirm_and_thank'],

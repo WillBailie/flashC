@@ -6,6 +6,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -48,10 +49,15 @@ import {
   startLessonSession,
 } from '../storage/database';
 import { completeMandarinLesson } from '../services/mandarinPack';
+import {
+  BuildErrorTag,
+  diagnoseBuildAnswer,
+  diagnoseTypedAnswer,
+} from '../utils/productionFeedback';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Lesson'>;
 
-type SpeakRating = 'independent' | 'support' | 'not_yet';
+export type SpeakRating = 'independent' | 'support' | 'not_yet';
 
 function createSessionId(): string {
   return `lesson-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -349,13 +355,14 @@ function NoticeView({ step, lesson }: { step: NoticeStep; lesson: LessonDefiniti
   );
 }
 
-function SpeakPractice({
+export function SpeakPractice({
   step,
   lesson,
   modelRevealed,
   onRevealModel,
   rating,
   onRatingChange,
+  onRetry,
 }: {
   step: SpeakStep;
   lesson: LessonDefinition;
@@ -363,6 +370,7 @@ function SpeakPractice({
   onRevealModel: () => void;
   rating: SpeakRating | null;
   onRatingChange: (rating: SpeakRating) => void;
+  onRetry?: () => void;
 }) {
   const { colors } = useTheme();
   const { t } = useTranslation();
@@ -370,8 +378,13 @@ function SpeakPractice({
   const [isRecording, setIsRecording] = useState(false);
   const [recordingUri, setRecordingUri] = useState<string | null>(null);
   const [recordingError, setRecordingError] = useState<string | null>(null);
+  const [feedbackSkipped, setFeedbackSkipped] = useState(false);
   const recordingRef = useRef(false);
   const target = lesson.phrases[step.targetPhraseKey];
+
+  useEffect(() => {
+    setFeedbackSkipped(false);
+  }, [rating, step.id]);
 
   useEffect(() => {
     recordingRef.current = isRecording;
@@ -517,6 +530,45 @@ function SpeakPractice({
       color: colors.text,
       fontWeight: typography.fontWeight.medium,
     },
+    speechFeedback: {
+      marginTop: spacing.md,
+      padding: spacing.md,
+      borderRadius: borderRadius.lg,
+      borderWidth: 1,
+      borderColor: withAlpha(colors.secondary, 0.25),
+      backgroundColor: withAlpha(colors.secondary, 0.08),
+    },
+    speechBeta: {
+      fontSize: typography.fontSize.xs,
+      fontWeight: typography.fontWeight.bold,
+      letterSpacing: 0.6,
+      color: colors.secondary,
+      marginBottom: spacing.xs,
+    },
+    speechTitle: {
+      fontSize: typography.fontSize.sm,
+      fontWeight: typography.fontWeight.bold,
+      color: colors.text,
+      marginBottom: spacing.xs,
+    },
+    speechBody: {
+      fontSize: typography.fontSize.xs,
+      lineHeight: typography.fontSize.xs * typography.lineHeight.normal,
+      color: colors.textSecondary,
+      marginBottom: spacing.xs,
+    },
+    speechActions: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: spacing.md,
+      marginTop: spacing.sm,
+    },
+    speechAction: { paddingVertical: spacing.xs },
+    speechActionText: {
+      fontSize: typography.fontSize.sm,
+      fontWeight: typography.fontWeight.semibold,
+      color: colors.primary,
+    },
   }), [colors, isRecording]);
 
   if (!target) return null;
@@ -554,6 +606,8 @@ function SpeakPractice({
   };
 
   const selfCheckDisabled = !modelRevealed ? false : rating === 'independent';
+  const speechFeedbackKey =
+    rating === 'support' ? 'support' : rating === 'not_yet' ? 'notYet' : 'independent';
 
   return (
     <View>
@@ -639,6 +693,44 @@ function SpeakPractice({
           {t('lesson.modelUsedNote')}
         </Text>
       )}
+      {rating && !feedbackSkipped && (
+        <View style={styles.speechFeedback}>
+          <Text style={styles.speechBeta}>{t('speechFeedback.beta')}</Text>
+          <Text style={styles.speechTitle}>
+            {t(`speechFeedback.${speechFeedbackKey}Title`)}
+          </Text>
+          <Text style={styles.speechBody}>
+            {t(`speechFeedback.${speechFeedbackKey}Body`)}
+          </Text>
+          <Text style={styles.speechBody}>
+            {t('speechFeedback.focus', {
+              tip: step.speechTip ?? target.pinyin,
+            })}
+          </Text>
+          <Text style={styles.speechBody}>{t('speechFeedback.disclaimer')}</Text>
+          <View style={styles.speechActions}>
+            {onRetry && (
+              <Pressable
+                style={styles.speechAction}
+                onPress={() => {
+                  setRecordingUri(null);
+                  onRetry();
+                }}
+                accessibilityRole="button"
+              >
+                <Text style={styles.speechActionText}>{t('speechFeedback.retry')}</Text>
+              </Pressable>
+            )}
+            <Pressable
+              style={styles.speechAction}
+              onPress={() => setFeedbackSkipped(true)}
+              accessibilityRole="button"
+            >
+              <Text style={styles.speechActionText}>{t('speechFeedback.skip')}</Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
     </View>
   );
 }
@@ -668,6 +760,9 @@ export default function LessonScreen({ navigation, route }: Props) {
   const [buildWrong, setBuildWrong] = useState(false);
   const [buildRevealed, setBuildRevealed] = useState(false);
   const [buildChecked, setBuildChecked] = useState(false);
+  const [buildErrorTag, setBuildErrorTag] = useState<BuildErrorTag | null>(null);
+  const [productionMode, setProductionMode] = useState<'tiles' | 'typed' | 'cloze'>('tiles');
+  const [typedAnswer, setTypedAnswer] = useState('');
   const [speakRating, setSpeakRating] = useState<SpeakRating | null>(null);
   const [modelRevealed, setModelRevealed] = useState(false);
 
@@ -689,6 +784,9 @@ export default function LessonScreen({ navigation, route }: Props) {
     setBuildWrong(false);
     setBuildRevealed(false);
     setBuildChecked(false);
+    setBuildErrorTag(null);
+    setProductionMode('tiles');
+    setTypedAnswer('');
     setSpeakRating(null);
     setModelRevealed(false);
     stepStartedAtRef.current = Date.now();
@@ -760,21 +858,39 @@ export default function LessonScreen({ navigation, route }: Props) {
       };
     }
     if (currentStep.kind === 'build') {
-      const built = buildRevealed
-        ? currentStep.answer
-        : buildSelected.map((tokenIndex) => currentStep.tokens[tokenIndex]).join('');
-      if (!(buildRevealed || (buildChecked && built === currentStep.answer))) return null;
-      const firstTry = buildChecked && built === currentStep.answer && !buildWrong && !buildRevealed;
+      const expected =
+        productionMode === 'cloze' && currentStep.cloze
+          ? currentStep.cloze.answer
+          : currentStep.answer;
+      const submitted = buildRevealed
+        ? expected
+        : productionMode === 'tiles'
+          ? buildSelected.map((tokenIndex) => currentStep.tokens[tokenIndex]).join('')
+          : typedAnswer;
+      const isCorrect =
+        productionMode === 'tiles'
+          ? submitted === expected
+          : diagnoseTypedAnswer(submitted, expected) === null;
+      if (!(buildRevealed || (buildChecked && isCorrect))) return null;
+      const firstTry = buildChecked && isCorrect && !buildWrong && !buildRevealed;
+      const action =
+        productionMode === 'typed'
+          ? `Typed ${currentStep.answer}`
+          : productionMode === 'cloze'
+            ? `Filled in ${currentStep.answer}`
+            : `Built ${currentStep.answer}`;
       return {
         correct: true,
         usedSupport: !firstTry,
         evidence: buildRevealed
-          ? `Built ${currentStep.answer} with the answer shown.`
+          ? `${action} with the answer shown.`
           : firstTry
-            ? `Built ${currentStep.answer} on the first try.`
-            : `Built ${currentStep.answer} after a retry.`,
-        response: built,
-        feedback: currentStep.explanation,
+            ? `${action} on the first try.`
+            : `${action} after a retry.`,
+        response: submitted,
+        feedback: buildErrorTag
+          ? `${currentStep.explanation}\n[error:${buildErrorTag}]`
+          : currentStep.explanation,
       };
     }
     if (currentStep.kind === 'speak') {
@@ -809,15 +925,18 @@ export default function LessonScreen({ navigation, route }: Props) {
     return null;
   }, [
     buildChecked,
+    buildErrorTag,
     buildRevealed,
     buildSelected,
     buildWrong,
+    productionMode,
     choiceRevealed,
     choiceSolved,
     choiceWrongIndexes,
     currentStep,
     lesson,
     speakRating,
+    typedAnswer,
   ]);
 
   const isScoredStep =
@@ -868,7 +987,14 @@ export default function LessonScreen({ navigation, route }: Props) {
                 ? currentStep.itemKey
                 : null,
             capability: currentStep.capability,
-            format: currentStep.kind,
+            format:
+              currentStep.kind === 'build'
+                ? productionMode === 'typed'
+                  ? 'typed'
+                  : productionMode === 'cloze'
+                    ? 'cloze'
+                    : 'build'
+                : currentStep.kind,
             correct: stepResult.correct,
             usedSupport: stepResult.usedSupport,
             response: stepResult.response ?? null,
@@ -897,6 +1023,7 @@ export default function LessonScreen({ navigation, route }: Props) {
     finishLesson,
     isScoredStep,
     lesson,
+    productionMode,
     saving,
     sessionId,
     stepIndex,
@@ -1054,6 +1181,49 @@ export default function LessonScreen({ navigation, route }: Props) {
     buildPlaceholder: {
       fontSize: typography.fontSize.sm,
       color: colors.textSecondary,
+    },
+    productionModes: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: spacing.xs,
+      marginBottom: spacing.md,
+    },
+    productionMode: {
+      paddingHorizontal: spacing.sm + 2,
+      paddingVertical: spacing.xs,
+      borderRadius: borderRadius.full,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+    },
+    productionModeActive: {
+      borderColor: colors.primary,
+      backgroundColor: withAlpha(colors.primary, 0.1),
+    },
+    productionModeText: {
+      fontSize: typography.fontSize.xs,
+      fontWeight: typography.fontWeight.semibold,
+      color: colors.textSecondary,
+    },
+    productionModeTextActive: { color: colors.primary },
+    clozeSentence: {
+      fontSize: typography.fontSize.xl,
+      fontWeight: typography.fontWeight.bold,
+      lineHeight: typography.fontSize.xl * typography.lineHeight.normal,
+      color: colors.text,
+      marginBottom: spacing.md,
+    },
+    clozeBlank: { color: colors.primary },
+    typedInput: {
+      minHeight: 64,
+      padding: spacing.md,
+      borderRadius: borderRadius.lg,
+      borderWidth: 1.5,
+      borderColor: colors.primary,
+      backgroundColor: colors.surface,
+      fontSize: typography.fontSize.xl,
+      color: colors.text,
+      marginBottom: spacing.md,
     },
     tokenBank: {
       flexDirection: 'row',
@@ -1328,14 +1498,35 @@ export default function LessonScreen({ navigation, route }: Props) {
     );
   }
 
-  const builtSentence = buildRevealed
-    ? currentStep.kind === 'build' ? currentStep.answer : ''
-    : currentStep.kind === 'build'
-      ? buildSelected.map((tokenIndex) => currentStep.tokens[tokenIndex]).join('')
+  const expectedBuildAnswer =
+    currentStep.kind === 'build'
+      ? productionMode === 'cloze' && currentStep.cloze
+        ? currentStep.cloze.answer
+        : currentStep.answer
       : '';
-
+  const builtSentence =
+    currentStep.kind !== 'build'
+      ? ''
+      : buildRevealed
+        ? expectedBuildAnswer
+        : productionMode === 'tiles'
+          ? buildSelected.map((tokenIndex) => currentStep.tokens[tokenIndex]).join('')
+          : typedAnswer;
   const builtIsCorrect =
-    currentStep.kind === 'build' && builtSentence === currentStep.answer;
+    currentStep.kind === 'build' &&
+    (productionMode === 'tiles'
+      ? builtSentence === expectedBuildAnswer
+      : diagnoseTypedAnswer(builtSentence, expectedBuildAnswer) === null);
+
+  const changeProductionMode = (mode: 'tiles' | 'typed' | 'cloze') => {
+    setProductionMode(mode);
+    setBuildSelected([]);
+    setTypedAnswer('');
+    setBuildChecked(false);
+    setBuildWrong(false);
+    setBuildRevealed(false);
+    setBuildErrorTag(null);
+  };
 
   const stepEyebrowKey =
     currentStep.kind === 'mission'
@@ -1485,59 +1676,142 @@ export default function LessonScreen({ navigation, route }: Props) {
         {currentStep.kind === 'build' && (
           <View>
             <Text style={styles.prompt}>{currentStep.prompt}</Text>
-            <View style={styles.buildAnswer}>
-              {buildRevealed ? (
-                <Text style={styles.chosenTokenText}>{currentStep.answer}</Text>
-              ) : buildSelected.length === 0 ? (
-                <Text style={styles.buildPlaceholder}>{t('lesson.buildPlaceholder')}</Text>
-              ) : (
-                buildSelected.map((tokenIndex, position) => (
-                  <Pressable
-                    key={`${tokenIndex}-${position}`}
-                    style={styles.chosenToken}
-                    onPress={() => {
-                      setBuildSelected((previous) =>
-                        previous.filter((selected) => selected !== tokenIndex)
-                      );
-                      setBuildChecked(false);
-                    }}
-                  >
-                    <Text style={styles.chosenTokenText}>
-                      {currentStep.tokens[tokenIndex]}
+            {!buildChecked && !buildRevealed && (
+              <View style={styles.productionModes}>
+                {(['tiles', 'typed', 'cloze'] as const)
+                  .filter((mode) => mode !== 'cloze' || Boolean(currentStep.cloze))
+                  .map((mode) => {
+                    const selected = productionMode === mode;
+                    return (
+                      <Pressable
+                        key={mode}
+                        style={[
+                          styles.productionMode,
+                          selected && styles.productionModeActive,
+                        ]}
+                        onPress={() => changeProductionMode(mode)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                      >
+                        <Text
+                          style={[
+                            styles.productionModeText,
+                            selected && styles.productionModeTextActive,
+                          ]}
+                        >
+                          {t(`lesson.format.${mode}`)}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+              </View>
+            )}
+            {productionMode === 'tiles' ? (
+              <>
+                <View style={styles.buildAnswer}>
+                  {buildRevealed ? (
+                    <Text style={styles.chosenTokenText}>{currentStep.answer}</Text>
+                  ) : buildSelected.length === 0 ? (
+                    <Text style={styles.buildPlaceholder}>{t('lesson.buildPlaceholder')}</Text>
+                  ) : (
+                    buildSelected.map((tokenIndex, position) => (
+                      <Pressable
+                        key={`${tokenIndex}-${position}`}
+                        style={styles.chosenToken}
+                        onPress={() => {
+                          setBuildSelected((previous) =>
+                            previous.filter((selected) => selected !== tokenIndex)
+                          );
+                          setBuildChecked(false);
+                        }}
+                      >
+                        <Text style={styles.chosenTokenText}>
+                          {currentStep.tokens[tokenIndex]}
+                        </Text>
+                      </Pressable>
+                    ))
+                  )}
+                </View>
+                <View style={styles.tokenBank}>
+                  {currentStep.tokens.map((token, index) => {
+                    const selected = buildSelected.includes(index);
+                    return (
+                      <Pressable
+                        key={`${token}-${index}`}
+                        style={[styles.token, selected && styles.tokenSelected]}
+                        disabled={selected || buildRevealed}
+                        onPress={() => {
+                          setBuildSelected((previous) => [...previous, index]);
+                          setBuildChecked(false);
+                        }}
+                        accessibilityRole="button"
+                      >
+                        <Text style={styles.tokenText}>{token}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </>
+            ) : (
+              <>
+                {productionMode === 'cloze' && currentStep.cloze && (
+                  <Text style={styles.clozeSentence}>
+                    {currentStep.cloze.before}
+                    <Text style={styles.clozeBlank}>
+                      {buildRevealed
+                        ? currentStep.cloze.answer
+                        : typedAnswer || '＿＿＿'}
                     </Text>
-                  </Pressable>
-                ))
-              )}
-            </View>
-            <View style={styles.tokenBank}>
-              {currentStep.tokens.map((token, index) => {
-                const selected = buildSelected.includes(index);
-                return (
-                  <Pressable
-                    key={`${token}-${index}`}
-                    style={[styles.token, selected && styles.tokenSelected]}
-                    disabled={selected || buildRevealed}
-                    onPress={() => {
-                      setBuildSelected((previous) => [...previous, index]);
+                    {currentStep.cloze.after}
+                  </Text>
+                )}
+                {buildRevealed ? (
+                  <View style={styles.buildAnswer}>
+                    <Text style={styles.chosenTokenText}>{currentStep.answer}</Text>
+                  </View>
+                ) : (
+                  <TextInput
+                    style={styles.typedInput}
+                    value={typedAnswer}
+                    onChangeText={(value) => {
+                      setTypedAnswer(value);
                       setBuildChecked(false);
                     }}
-                    accessibilityRole="button"
-                  >
-                    <Text style={styles.tokenText}>{token}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+                    placeholder={t(
+                      productionMode === 'cloze'
+                        ? 'lesson.clozePlaceholder'
+                        : 'lesson.typedPlaceholder'
+                    )}
+                    placeholderTextColor={colors.textTertiary}
+                    editable={!buildChecked}
+                    autoCorrect={false}
+                    autoCapitalize="none"
+                  />
+                )}
+              </>
+            )}
 
             {!buildRevealed && !buildChecked && (
               <Button
                 title={t('lesson.check')}
                 variant="secondary"
                 onPress={() => {
+                  const wrong = !builtIsCorrect;
+                  if (wrong) {
+                    setBuildWrong(true);
+                    setBuildErrorTag(
+                      productionMode === 'tiles'
+                        ? diagnoseBuildAnswer(builtSentence, currentStep.answer)
+                        : diagnoseTypedAnswer(builtSentence, expectedBuildAnswer)
+                    );
+                  }
                   setBuildChecked(true);
-                  if (builtSentence !== currentStep.answer) setBuildWrong(true);
                 }}
-                disabled={buildSelected.length === 0}
+                disabled={
+                  productionMode === 'tiles'
+                    ? buildSelected.length === 0
+                    : typedAnswer.trim().length === 0
+                }
                 fullWidth
               />
             )}
@@ -1553,6 +1827,11 @@ export default function LessonScreen({ navigation, route }: Props) {
                 <View style={[styles.feedback, styles.feedbackWarn]}>
                   <Text style={styles.feedbackTitle}>{t('lesson.buildWrongTitle')}</Text>
                   <Text style={styles.feedbackBody}>{t('lesson.buildWrongBody')}</Text>
+                  {buildErrorTag && (
+                    <Text style={[styles.feedbackBody, { marginTop: spacing.xs }]}>
+                      {t(`lesson.buildHint.${buildErrorTag}`)}
+                    </Text>
+                  )}
                 </View>
                 <Pressable
                   style={styles.helperButton}
@@ -1605,6 +1884,10 @@ export default function LessonScreen({ navigation, route }: Props) {
             }}
             rating={speakRating}
             onRatingChange={setSpeakRating}
+            onRetry={() => {
+              setSpeakRating(null);
+              setModelRevealed(false);
+            }}
           />
         )}
       </ScrollView>

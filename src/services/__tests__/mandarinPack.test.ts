@@ -14,6 +14,7 @@ import {
 } from '../../content/lessonTypes';
 import { completeMandarinLesson, ensureMandarinCards } from '../mandarinPack';
 import { getMandarinStretch, getMandarinTodayPlan } from '../mandarinPlan';
+import { getCapabilityPath } from '../capabilityEngine';
 
 const lesson = MANDARIN_CAFE_LESSON;
 
@@ -61,6 +62,7 @@ describe('Mandarin pack service', () => {
       expect(plan.fallbackMinutes).toBe(5);
       expect(plan.stretch?.goalId).toBe(goal.id);
       expect(goal.stretchPhraseKeys).toContain(plan.stretch?.phraseKey);
+      expect(plan.reason).toMatch(/chosen goal/i);
     }
 
     const morning = getMandarinStretch('first-trip-cafe', new Date('2026-12-20T08:00:00Z'));
@@ -187,6 +189,12 @@ describe('Mandarin pack service', () => {
     if (reviewPlan.kind === 'review') {
       expect(reviewPlan.dueCount).toBeGreaterThanOrEqual(1);
       expect(reviewPlan.minutes).toBeGreaterThanOrEqual(3);
+      expect(reviewPlan.reason).toMatch(/due today/i);
+      expect(reviewPlan.alternatives).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ kind: 'lesson', lessonId: 'zh-intro-01' }),
+        ])
+      );
     }
 
     await database.updateReview(
@@ -288,6 +296,68 @@ describe('Mandarin pack service', () => {
       expect(finalPlan.nextReviewDate).not.toBeNull();
       expect(finalPlan.nextReviewCount).toBeGreaterThan(0);
       expect(finalPlan.stretch?.goalId).toBe('first-trip-cafe');
+      expect(finalPlan.reason).toMatch(/complete/i);
     }
+  });
+
+  test('a delayed independent proof creates a return check, then maintenance clears it', async () => {
+    const now = new Date();
+    const future = new Date(now.getTime() + 4 * 24 * 60 * 60 * 1000);
+    const items = await database.getPackItems(MANDARIN_PACK.id);
+    for (const item of items) {
+      const card = await database.getCardWithReviewById(item.cardId);
+      await database.updateReview(
+        card!.id,
+        card!.ease_factor,
+        card!.interval,
+        card!.repetitions,
+        '2099-01-01T00:00:00.000Z'
+      );
+    }
+
+    const oldTime = new Date(future.getTime() - 4 * 24 * 60 * 60 * 1000).toISOString();
+    await database.recordLessonAttempt({
+      sessionId: 'return-old-session',
+      lessonId: lesson.id,
+      stepId: 'build_tea',
+      itemKey: 'order_tea',
+      capability: 'recall',
+      format: 'build',
+      correct: true,
+      usedSupport: false,
+      attemptedAt: oldTime,
+    });
+
+    const returnPlan = await getMandarinTodayPlan(future);
+    expect(returnPlan.kind).toBe('return');
+    if (returnPlan.kind === 'return') {
+      expect(returnPlan.lessonId).toBe(lesson.id);
+      expect(returnPlan.daysSince).toBe(4);
+      expect(returnPlan.canDoId).toBe('order_drink');
+      expect(returnPlan.modality).toBe('writing');
+      expect(returnPlan.stepId).toBe('build_tea');
+      expect(returnPlan.reason).toMatch(/return check/i);
+    }
+
+    await database.recordLessonAttempt({
+      sessionId: 'return-new-session',
+      lessonId: lesson.id,
+      stepId: 'build_tea',
+      itemKey: 'order_tea',
+      capability: 'recall',
+      format: 'build',
+      correct: true,
+      usedSupport: false,
+      attemptedAt: future.toISOString(),
+    });
+    const progress = await getCapabilityPath();
+    const orderDrink = progress.goals
+      .flatMap((goal) => goal.canDos)
+      .find((canDo) => canDo.canDoId === 'order_drink');
+    expect(orderDrink?.modalities.find((item) => item.modality === 'writing')?.level).toBe(
+      'maintained'
+    );
+    const afterReturn = await getMandarinTodayPlan(future);
+    expect(afterReturn.kind).toBe('done');
   });
 });
