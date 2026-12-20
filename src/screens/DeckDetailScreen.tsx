@@ -8,6 +8,7 @@ import {
   Alert,
   Modal,
   TextInput,
+  type TextInputInstance,
   Platform,
   KeyboardAvoidingView,
   Share,
@@ -64,8 +65,8 @@ export default function DeckDetailScreen({ navigation, route }: Props) {
   const [refreshing, setRefreshing] = useState(false);
   const [menuVisible, setMenuVisible] = useState(false);
   const [deleteConfirmVisible, setDeleteConfirmVisible] = useState(false);
-  const titleInputRef = React.useRef<TextInput>(null);
-  const searchInputRef = React.useRef<TextInput>(null);
+  const titleInputRef = React.useRef<TextInputInstance>(null);
+  const searchInputRef = React.useRef<TextInputInstance>(null);
   const { t } = useTranslation();
   const { colors } = useTheme();
 

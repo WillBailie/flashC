@@ -59,8 +59,7 @@ function MainTabs() {
         headerShown: false,
         tabBarLabel: route.name === 'Home' ? t('tab.home')
           : route.name === 'DeckList' ? t('tab.decks')
-          : route.name === 'Settings' ? t('tab.settings')
-          : route.name,
+          : t('tab.settings'),
         tabBarIcon: ({ focused, size }) => {
           const icons = tabIcons[route.name];
           return (

@@ -383,7 +383,7 @@ export default function DeckListScreen({ navigation }: Props) {
                   </Text>
                 </Card>
               </Animated.View>
-            ) : null
+            ) : undefined
           }
           ListEmptyComponent={
             <EmptyState
