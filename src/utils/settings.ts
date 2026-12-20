@@ -16,6 +16,7 @@ interface Settings {
   notificationHour: number;
   notificationMinute: number;
   dailyTemplateId: number | null;
+  dailyNewCardLimit: number;
 }
 
 const DEFAULTS: Settings = {
@@ -31,6 +32,7 @@ const DEFAULTS: Settings = {
   notificationHour: 9,
   notificationMinute: 0,
   dailyTemplateId: null,
+  dailyNewCardLimit: 10,
 };
 
 let cache: Settings | null = null;
@@ -195,5 +197,19 @@ export async function getDailyTemplateId(): Promise<number | null> {
 export async function setDailyTemplateId(templateId: number | null): Promise<void> {
   const settings = await readSettings();
   settings.dailyTemplateId = templateId;
+  await writeSettings(settings);
+}
+
+export async function getDailyNewCardLimit(): Promise<number> {
+  const settings = await readSettings();
+  return settings.dailyNewCardLimit;
+}
+
+export async function setDailyNewCardLimit(value: number): Promise<void> {
+  const settings = await readSettings();
+  const normalized = Number.isFinite(value)
+    ? Math.max(0, Math.min(100, Math.floor(value)))
+    : 10;
+  settings.dailyNewCardLimit = normalized;
   await writeSettings(settings);
 }

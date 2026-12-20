@@ -32,6 +32,8 @@ import {
   updateDeck,
   getDeckById,
   deleteDeck,
+  isProtectedPackCard,
+  isProtectedPackDeck,
 } from '../storage/database';
 import { Card, TemplateField } from '../models/types';
 import { RootStackParamList } from '../navigation/AppNavigator';
@@ -163,8 +165,19 @@ export default function DeckDetailScreen({ navigation, route }: Props) {
         text: 'Delete',
         style: 'destructive',
         onPress: async () => {
-          await deleteCard(card.id);
-          await loadCards();
+          if (await isProtectedPackCard(card.id)) {
+            Alert.alert(
+              t('deckDetail.packProtectedTitle'),
+              t('deckDetail.packProtectedMessage')
+            );
+            return;
+          }
+          try {
+            await deleteCard(card.id);
+            await loadCards();
+          } catch {
+            Alert.alert('Error', 'Failed to delete card.');
+          }
         },
       },
     ]);
@@ -1018,6 +1031,13 @@ export default function DeckDetailScreen({ navigation, route }: Props) {
           variant="danger"
           onPress={async () => {
             setDeleteConfirmVisible(false);
+            if (await isProtectedPackDeck(deckId)) {
+              Alert.alert(
+                t('deckDetail.packProtectedTitle'),
+                t('deckDetail.packProtectedMessage')
+              );
+              return;
+            }
             try {
               await deleteDeck(deckId);
               emit('decks-changed');

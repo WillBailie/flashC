@@ -1,5 +1,6 @@
-import { advanceOnFlip, advanceOnSwipeLeft, advanceOnSwipeRight, advanceOnRate, SessionSnapshot } from '../practiceSession';
+import { advanceOnFlip, advanceOnSwipeLeft, advanceOnSwipeRight, advanceOnRate, applySchedulingResult, SessionSnapshot } from '../practiceSession';
 import { CardWithReview } from '../../storage/database';
+import { previewRating } from '../ratings';
 
 function makeCard(id: number): CardWithReview {
   return {
@@ -356,5 +357,37 @@ describe('swipe-right peek → flip → advance flow', () => {
     expect(result.isComplete).toBe(false);
     expect(result.currentIndex).toBe(1);
     expect(result.isFlipped).toBe(false);
+  });
+});
+
+describe('Again then Good scheduling chain', () => {
+  test('updating the in-memory card after Again prevents a stale long interval', () => {
+    const mature = makeCard(10);
+    mature.ease_factor = 2.5;
+    mature.interval = 10;
+    mature.repetitions = 5;
+    mature.last_review_date = '2026-12-01T09:00:00.000Z';
+
+    const reviewedAt = '2026-12-20T09:00:00.000Z';
+    const again = previewRating(mature, 'again');
+    const afterAgain = applySchedulingResult(mature, again, reviewedAt);
+    expect(afterAgain.interval).toBe(1);
+    expect(afterAgain.repetitions).toBe(0);
+    expect(afterAgain.last_review_date).toBe(reviewedAt);
+
+    const first = advanceOnRate(
+      { cards: [afterAgain, makeCard(2)], currentIndex: 0, isFlipped: true, stats: { reviewed: 0 } },
+      0
+    );
+    const requeued = first.cards[first.cards.length - 1];
+    expect(requeued.id).toBe(10);
+    expect(requeued.interval).toBe(1);
+
+    const goodAfterAgain = previewRating(requeued, 'good');
+    expect(goodAfterAgain.interval).toBe(1);
+    expect(goodAfterAgain.repetitions).toBe(1);
+
+    // The stale pre-lapse snapshot would have produced a 25-day interval.
+    expect(previewRating(mature, 'good').interval).toBe(25);
   });
 });

@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Pressable } from 'react-native';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Pressable, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
   useSharedValue,
@@ -25,20 +25,32 @@ import { Confetti } from '../components/Confetti';
 import {
   getCardsDueForReview,
   getRandomCardsForReview,
-  updateReview,
+  recordDailyReview,
+  recordFreeflowAttempt,
   getTemplateFields,
   getDeckById,
   CardWithReview,
 } from '../storage/database';
-import { calculateSM2 } from '../utils/spacedRepetition';
+import { previewAllRatings, previewRating, RATING_QUALITY } from '../utils/ratings';
 import { applyReverseSwap, applyReverseTextSwap } from '../utils/reverseSwap';
 import { generateExample } from '../utils/ai';
-import { getAiEnabled, getApiKey, getDailyWordsData } from '../utils/settings';
-import { Quality, TemplateField } from '../models/types';
+import { getAiEnabled, getApiKey, getDailyNewCardLimit, getDailyWordsData } from '../utils/settings';
+import { ReviewRating, TemplateField } from '../models/types';
 import { RootStackParamList } from '../navigation/AppNavigator';
-import { advanceOnFlip, advanceOnSwipeLeft, advanceOnSwipeRight, advanceOnRate } from '../utils/practiceSession';
+import {
+  advanceOnFlip,
+  advanceOnSwipeLeft,
+  advanceOnSwipeRight,
+  advanceOnRate,
+  applySchedulingResult,
+} from '../utils/practiceSession';
+import { toLocalDateKey } from '../utils/dates';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Practice'>;
+
+function createSessionId(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
 
 export default function PracticeScreen({ navigation, route }: Props) {
   const { deckId, deckName, mode = 'daily', cardCount, reverse } = route.params;
@@ -47,8 +59,13 @@ export default function PracticeScreen({ navigation, route }: Props) {
   const [isFlipped, setIsFlipped] = useState(false);
   const [sessionComplete, setSessionComplete] = useState(false);
   const [stats, setStats] = useState({ reviewed: 0 });
+  const [ratingInFlight, setRatingInFlight] = useState(false);
+  const [cardResetNonce, setCardResetNonce] = useState(0);
   const [currentFields, setCurrentFields] = useState<TemplateField[]>([]);
   const [currentValues, setCurrentValues] = useState<Record<string, string>>({});
+  const ratingLockRef = useRef(false);
+  const sessionIdRef = useRef(createSessionId());
+  const cardShownAtRef = useRef(Date.now());
   const { colors } = useTheme();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
@@ -102,15 +119,21 @@ export default function PracticeScreen({ navigation, route }: Props) {
   );
 
   const loadCards = useCallback(async () => {
-    const [enabled, key] = await Promise.all([getAiEnabled(), getApiKey()]);
+    const [enabled, key, newCardLimit] = await Promise.all([
+      getAiEnabled(),
+      getApiKey(),
+      getDailyNewCardLimit().catch(() => 10),
+    ]);
     setAiEnabled(enabled);
     setApiKey(key);
     let practiceCards: CardWithReview[];
     if (mode === 'freeflow') {
       practiceCards = await getRandomCardsForReview(deckId, cardCount ?? 10);
     } else {
-      practiceCards = await getCardsDueForReview(deckId);
+      practiceCards = await getCardsDueForReview(deckId, { newCardLimit });
     }
+    sessionIdRef.current = createSessionId();
+    cardShownAtRef.current = Date.now();
     setCards(practiceCards);
     setCurrentIndex(0);
     setIsFlipped(false);
@@ -121,7 +144,7 @@ export default function PracticeScreen({ navigation, route }: Props) {
 
     if (mode === 'daily') {
       getDailyWordsData().then((data) => {
-        const today = new Date().toISOString().slice(0, 10);
+        const today = toLocalDateKey(new Date());
         if (data.date === today && data.words.length > 0) {
           setPendingDailyWords(true);
         }
@@ -179,7 +202,40 @@ export default function PracticeScreen({ navigation, route }: Props) {
     }
   }, [currentIndex, cards.length, reduceMotion]);
 
+  useEffect(() => {
+    cardShownAtRef.current = Date.now();
+  }, [cards, currentIndex]);
+
+  const ratingPreviews = useMemo(() => {
+    const card = cards[currentIndex];
+    return card ? previewAllRatings(card) : null;
+  }, [cards, currentIndex]);
+
+  const logFreeflowAttempt = useCallback((card: CardWithReview) => {
+    const durationMs = Math.max(0, Date.now() - cardShownAtRef.current);
+    recordFreeflowAttempt(card, {
+      sessionId: sessionIdRef.current,
+      durationMs,
+    }).catch((error: unknown) => {
+      console.warn(
+        'recordFreeflowAttempt failed:',
+        error instanceof Error ? error.message : String(error)
+      );
+    });
+  }, []);
+
+  const finishSession = useCallback(() => {
+    setSessionComplete(true);
+    setShowConfetti(true);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  }, []);
+
   const handleFlip = () => {
+    if (ratingLockRef.current) return;
+    const card = cards[currentIndex];
+    if (mode === 'freeflow' && isFlipped && card) {
+      logFreeflowAttempt(card);
+    }
     const result = advanceOnFlip({ cards, currentIndex, isFlipped, stats }, mode);
     const advanced = result.currentIndex !== currentIndex || result.isComplete;
     setCards(result.cards);
@@ -192,15 +248,81 @@ export default function PracticeScreen({ navigation, route }: Props) {
       setExamplePinyin('');
     }
     if (result.isComplete) {
-      setSessionComplete(true);
-      setShowConfetti(true);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      finishSession();
     }
   };
 
-  const handleSwipeLeft = () => {
-    if (!isFlipped) return;
+  const rateCurrentCard = useCallback(async (rating: ReviewRating) => {
+    if (ratingLockRef.current) return;
     const card = cards[currentIndex];
+    if (!card) return;
+
+    ratingLockRef.current = true;
+    setRatingInFlight(true);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+
+    const quality = RATING_QUALITY[rating];
+    const next = previewRating(card, rating);
+    const reviewedAt = new Date().toISOString();
+    const durationMs = Math.max(0, Date.now() - cardShownAtRef.current);
+
+    try {
+      await recordDailyReview(card, rating, next, {
+        reviewedAt,
+        sessionId: sessionIdRef.current,
+        durationMs,
+      });
+    } catch (error: unknown) {
+      ratingLockRef.current = false;
+      setRatingInFlight(false);
+      console.error(
+        'recordDailyReview failed:',
+        error instanceof Error ? error.message : String(error)
+      );
+      // A swipe already animated the card away inside FlipCard. Remount it on
+      // the front so a failed write can never leave the learner on a blank card.
+      setIsFlipped(false);
+      setCardResetNonce((nonce) => nonce + 1);
+      Alert.alert(t('practice.saveErrorTitle'), t('practice.saveErrorBody'));
+      return;
+    }
+
+    // Replace the current card before re-queueing it. Without this, an Again
+    // followed by Good later in the same session would calculate from the
+    // pre-lapse schedule and overwrite the lapse.
+    const updatedCard = applySchedulingResult(card, next, reviewedAt);
+    const updatedCards = cards.map((item) =>
+      item.id === card.id ? updatedCard : item
+    );
+    const result = advanceOnRate(
+      { cards: updatedCards, currentIndex, isFlipped: true, stats },
+      quality
+    );
+    setCards(result.cards);
+    setCurrentIndex(result.currentIndex);
+    setIsFlipped(result.isFlipped);
+    setStats(result.stats);
+    setExampleSentence('');
+    setExampleTranslation('');
+    setExamplePinyin('');
+    ratingLockRef.current = false;
+    setRatingInFlight(false);
+
+    if (result.isComplete) {
+      finishSession();
+    }
+  }, [cards, currentIndex, stats, t, finishSession]);
+
+  const handleSwipeLeft = () => {
+    if (!isFlipped || ratingLockRef.current) return;
+    if (mode === 'daily') {
+      // Swiping left on a back face means Again. Use the same path as the
+      // button so it re-queues the card and records the lapse consistently.
+      void rateCurrentCard('again');
+      return;
+    }
+    const card = cards[currentIndex];
+    if (card) logFreeflowAttempt(card);
     const result = advanceOnSwipeLeft({ cards, currentIndex, isFlipped, stats }, mode);
     setCards(result.cards);
     setCurrentIndex(result.currentIndex);
@@ -210,20 +332,12 @@ export default function PracticeScreen({ navigation, route }: Props) {
     setExampleTranslation('');
     setExamplePinyin('');
     if (result.isComplete) {
-      setSessionComplete(true);
-      setShowConfetti(true);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    }
-    if (mode === 'daily' && card) {
-      const sm2Result = calculateSM2(card.ease_factor, card.interval, card.repetitions, 0);
-      updateReview(card.id, sm2Result.easeFactor, sm2Result.interval, sm2Result.repetitions, sm2Result.nextReviewDate).catch((error: unknown) => {
-        console.error('updateReview failed:', error instanceof Error ? error.message : String(error));
-      });
+      finishSession();
     }
   };
 
   const handleSwipeRight = () => {
-    if (!isFlipped) return;
+    if (!isFlipped || ratingLockRef.current) return;
     const result = advanceOnSwipeRight({ cards, currentIndex, isFlipped, stats });
     setCards(result.cards);
     setCurrentIndex(result.currentIndex);
@@ -242,31 +356,6 @@ export default function PracticeScreen({ navigation, route }: Props) {
       setExampleSentence(result.sentence);
       setExampleTranslation(result.translation);
       setExamplePinyin(result.pinyin);
-    }
-  };
-
-  const handleRate = async (quality: Quality) => {
-    const card = cards[currentIndex];
-    if (!card) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-
-    const sm2Result = calculateSM2(card.ease_factor, card.interval, card.repetitions, quality);
-    try {
-      await updateReview(card.id, sm2Result.easeFactor, sm2Result.interval, sm2Result.repetitions, sm2Result.nextReviewDate);
-    } catch {
-      // Card advancement should not be blocked by database errors
-    }
-
-    const result = advanceOnRate({ cards, currentIndex, isFlipped, stats }, quality);
-    setCards(result.cards);
-    setCurrentIndex(result.currentIndex);
-    setIsFlipped(result.isFlipped);
-    setStats(result.stats);
-    setExampleSentence('');
-    setExampleTranslation('');
-    setExamplePinyin('');
-    if (result.isComplete) {
-      setSessionComplete(true);
     }
   };
 
@@ -594,7 +683,7 @@ export default function PracticeScreen({ navigation, route }: Props) {
       </View>
       <Animated.View style={styles.cardWrapper}>
         <Animated.View
-          key={currentCard?.id ?? currentIndex}
+          key={`${currentCard?.id ?? currentIndex}-${cardResetNonce}`}
           entering={reduceMotion ? undefined : FadeInUp.duration(250)}
           style={{ flex: 1, justifyContent: 'center', alignItems: 'center', width: '100%' }}
         >
@@ -649,7 +738,8 @@ export default function PracticeScreen({ navigation, route }: Props) {
             <Animated.View style={[againAnimatedStyle, { flex: 1 }]}>
               <Pressable
                 style={[styles.rateButton, { backgroundColor: colors.again }]}
-                onPress={() => handleRate(0)}
+                onPress={() => rateCurrentCard('again')}
+                disabled={ratingInFlight}
                 onPressIn={() => {
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
                   if (!reduceMotion) againScale.value = withSpring(0.95, SPRING_CONFIG);
@@ -661,13 +751,14 @@ export default function PracticeScreen({ navigation, route }: Props) {
                 accessibilityLabel={t('a11y.rateAgain')}
               >
                 <Text style={styles.rateButtonText}>{t('practice.again')}</Text>
-                <Text style={styles.rateInterval}>{t('practice.intervalAgain')}</Text>
+                <Text style={styles.rateInterval}>{t('practice.intervalAgainRetry')}</Text>
               </Pressable>
             </Animated.View>
             <Animated.View style={[hardAnimatedStyle, { flex: 1 }]}>
               <Pressable
                 style={[styles.rateButton, { backgroundColor: colors.hard }]}
-                onPress={() => handleRate(2)}
+                onPress={() => rateCurrentCard('hard')}
+                disabled={ratingInFlight}
                 onPressIn={() => {
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                   if (!reduceMotion) hardScale.value = withSpring(0.95, SPRING_CONFIG);
@@ -679,13 +770,16 @@ export default function PracticeScreen({ navigation, route }: Props) {
                 accessibilityLabel={t('a11y.rateHard')}
               >
                 <Text style={styles.rateButtonText}>{t('practice.hard')}</Text>
-                <Text style={styles.rateInterval}>{t('practice.intervalHard')}</Text>
+                <Text style={styles.rateInterval}>
+                  {t('practice.intervalDays', { count: String(ratingPreviews?.hard.interval ?? '') })}
+                </Text>
               </Pressable>
             </Animated.View>
             <Animated.View style={[goodAnimatedStyle, { flex: 1 }]}>
               <Pressable
                 style={[styles.rateButton, { backgroundColor: colors.good }]}
-                onPress={() => handleRate(3)}
+                onPress={() => rateCurrentCard('good')}
+                disabled={ratingInFlight}
                 onPressIn={() => {
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                   if (!reduceMotion) goodScale.value = withSpring(0.95, SPRING_CONFIG);
@@ -697,13 +791,16 @@ export default function PracticeScreen({ navigation, route }: Props) {
                 accessibilityLabel={t('a11y.rateGood')}
               >
                 <Text style={styles.rateButtonText}>{t('practice.good')}</Text>
-                <Text style={styles.rateInterval}>{t('practice.intervalGood')}</Text>
+                <Text style={styles.rateInterval}>
+                  {t('practice.intervalDays', { count: String(ratingPreviews?.good.interval ?? '') })}
+                </Text>
               </Pressable>
             </Animated.View>
             <Animated.View style={[easyAnimatedStyle, { flex: 1 }]}>
               <Pressable
                 style={[styles.rateButton, { backgroundColor: colors.easy }]}
-                onPress={() => handleRate(5)}
+                onPress={() => rateCurrentCard('easy')}
+                disabled={ratingInFlight}
                 onPressIn={() => {
                   Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                   if (!reduceMotion) easyScale.value = withSpring(0.95, SPRING_CONFIG);
@@ -715,7 +812,9 @@ export default function PracticeScreen({ navigation, route }: Props) {
                 accessibilityLabel={t('a11y.rateEasy')}
               >
                 <Text style={styles.rateButtonText}>{t('practice.easy')}</Text>
-                <Text style={styles.rateInterval}>{t('practice.intervalEasy')}</Text>
+                <Text style={styles.rateInterval}>
+                  {t('practice.intervalDays', { count: String(ratingPreviews?.easy.interval ?? '') })}
+                </Text>
               </Pressable>
             </Animated.View>
           </View>

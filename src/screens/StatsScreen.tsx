@@ -12,7 +12,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useTheme, spacing, borderRadius, typography, withAlpha } from '../constants/theme';
-import { getGlobalStats } from '../storage/database';
+import { getGlobalStats, getWorkloadForecast, type GlobalStats, type WorkloadForecast } from '../storage/database';
+import { getDailyNewCardLimit } from '../utils/settings';
 import { Card } from '../components/Card';
 import { Skeleton } from '../components/Skeleton';
 import { useTranslation } from '../i18n/TranslationContext';
@@ -82,7 +83,7 @@ function StatCard({ label, value, icon, color }: {
 
 export default function StatsScreen() {
   const { colors } = useTheme();
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList, 'Stats'>>();
   const insets = useSafeAreaInsets();
 
@@ -90,21 +91,16 @@ export default function StatsScreen() {
     navigation.setOptions({ headerShown: false });
   }, [navigation]);
 
-  const [stats, setStats] = useState<{
-    totalCards: number;
-    totalDecks: number;
-    totalTemplates: number;
-    newCards: number;
-    dueCards: number;
-    reviewsToday: number;
-    avgEaseFactor: number;
-    masteredCards: number;
-  } | null>(null);
+  const [stats, setStats] = useState<GlobalStats | null>(null);
+  const [forecast, setForecast] = useState<WorkloadForecast | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const loadStats = useCallback(async () => {
     const s = await getGlobalStats();
     setStats(s);
+    const limit = await getDailyNewCardLimit().catch(() => 10);
+    const nextForecast = await getWorkloadForecast(limit).catch(() => null);
+    setForecast(nextForecast);
   }, []);
 
   useFocusEffect(
@@ -159,6 +155,61 @@ export default function StatsScreen() {
       fontWeight: typography.fontWeight.bold,
       color: colors.primary,
     },
+    forecastSection: {
+      marginTop: spacing.md,
+      padding: spacing.md,
+      borderRadius: borderRadius.lg,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+    },
+    forecastTitle: {
+      fontSize: typography.fontSize.md,
+      fontWeight: typography.fontWeight.bold,
+      color: colors.text,
+      marginBottom: 2,
+    },
+    forecastDescription: {
+      fontSize: typography.fontSize.xs,
+      color: colors.textSecondary,
+      marginBottom: spacing.md,
+    },
+    forecastBars: {
+      flexDirection: 'row',
+      alignItems: 'flex-end',
+      justifyContent: 'space-between',
+      gap: spacing.xs,
+    },
+    forecastColumn: {
+      flex: 1,
+      alignItems: 'center',
+    },
+    forecastCount: {
+      fontSize: typography.fontSize.xs,
+      color: colors.textSecondary,
+      fontWeight: typography.fontWeight.semibold,
+      marginBottom: 4,
+    },
+    forecastTrack: {
+      width: '100%',
+      height: 48,
+      alignItems: 'center',
+      justifyContent: 'flex-end',
+    },
+    forecastBar: {
+      width: '64%',
+      minHeight: 3,
+      borderRadius: 3,
+      backgroundColor: colors.primary,
+    },
+    forecastBarToday: {
+      backgroundColor: colors.secondary,
+    },
+    forecastDayLabel: {
+      fontSize: 10,
+      color: colors.textSecondary,
+      marginTop: 5,
+    },
   }), [colors, insets.top]);
 
   if (!stats) {
@@ -196,18 +247,29 @@ export default function StatsScreen() {
       { label: t('settings.statsTotalDecks'), value: stats.totalDecks, icon: 'book' as const, color: colors.textSecondary },
     ],
     [
-      { label: t('home.cardsDue'), value: stats.dueCards, icon: 'alarm' as const, color: stats.dueCards > 0 ? colors.danger : colors.primary },
+      { label: t('home.dueReviews'), value: stats.dueCards, icon: 'alarm' as const, color: stats.dueCards > 0 ? colors.danger : colors.primary },
       { label: t('settings.statsReviewsToday'), value: stats.reviewsToday, icon: 'checkmark-done' as const, color: colors.success },
     ],
     [
-      { label: t('settings.statsNewCards'), value: stats.newCards, icon: 'sparkles' as const, color: colors.secondary },
-      { label: t('settings.statsMastered'), value: stats.masteredCards, icon: 'star' as const, color: colors.warning },
+      { label: t('settings.statsNewCards'), value: stats.newCards, icon: 'albums' as const, color: colors.secondary },
+      { label: t('home.newToday'), value: stats.newCardsIntroducedToday, icon: 'sparkles' as const, color: colors.warning },
     ],
     [
-      { label: t('settings.statsTemplates'), value: stats.totalTemplates, icon: 'layers' as const, color: colors.primary },
-      { label: t('settings.statsAvgEase'), value: stats.avgEaseFactor.toFixed(2), icon: 'trending-up' as const, color: colors.easy },
+      { label: t('settings.statsAttemptsToday'), value: stats.attemptsToday, icon: 'refresh-outline' as const, color: colors.primary },
+      {
+        label: t('settings.statsLongTermRecall'),
+        value: stats.longIntervalReviewCount > 0 && stats.longIntervalSuccessRate !== null
+          ? `${Math.round(stats.longIntervalSuccessRate * 100)}%`
+          : '—',
+        icon: 'trending-up' as const,
+        color: colors.easy,
+      },
     ],
   ] as const;
+
+  const maxForecast = forecast
+    ? Math.max(1, ...forecast.days.map((day) => day.total))
+    : 1;
 
   return (
     <View style={containerStyles.container}>
@@ -241,6 +303,38 @@ export default function StatsScreen() {
             ))}
           </View>
         ))}
+        {forecast && (
+          <View style={containerStyles.forecastSection}>
+            <Text style={containerStyles.forecastTitle}>{t('settings.workloadForecast')}</Text>
+            <Text style={containerStyles.forecastDescription}>
+              {t('settings.workloadForecastDescription')}
+            </Text>
+            <View style={containerStyles.forecastBars}>
+              {forecast.days.map((day, index) => {
+                const date = new Date(`${day.date}T12:00:00`);
+                const label = index === 0
+                  ? t('home.today')
+                  : date.toLocaleDateString(language === 'zh' ? 'zh-CN' : 'en-US', { weekday: 'short' });
+                const barHeight = Math.max(3, Math.round((day.total / maxForecast) * 48));
+                return (
+                  <View key={day.date} style={containerStyles.forecastColumn}>
+                    <Text style={containerStyles.forecastCount}>{day.total}</Text>
+                    <View style={containerStyles.forecastTrack}>
+                      <View
+                        style={[
+                          containerStyles.forecastBar,
+                          index === 0 && containerStyles.forecastBarToday,
+                          { height: barHeight },
+                        ]}
+                      />
+                    </View>
+                    <Text style={containerStyles.forecastDayLabel}>{label}</Text>
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        )}
       </ScrollView>
     </View>
   );

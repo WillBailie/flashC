@@ -9,8 +9,10 @@ const mockCards = [
 ];
 
 jest.mock('../../storage/database', () => ({
+  getCardsDueForReview: async () => mockCards,
   getRandomCardsForReview: async () => mockCards,
-  updateReview: async () => undefined,
+  recordDailyReview: jest.fn().mockResolvedValue(undefined),
+  recordFreeflowAttempt: jest.fn().mockResolvedValue(undefined),
   getTemplateFields: async () => [],
   getDeckById: async () => ({ id: 1, name: 'French', language: 'fr', card_count: 1, new_count: 1, learning_count: 0, review_count: 0, mastered_count: 0 }),
 }));

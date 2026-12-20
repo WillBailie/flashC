@@ -1,0 +1,330 @@
+import React, { useMemo } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useTheme, spacing, borderRadius, typography, withAlpha } from '../constants/theme';
+import { useTranslation } from '../i18n/TranslationContext';
+import { Button } from './Button';
+import { MandarinTodayPlan } from '../services/mandarinPlan';
+import { addLocalDays, toLocalDateKey } from '../utils/dates';
+
+interface MandarinTodayCardProps {
+  plan: MandarinTodayPlan;
+  onStartLesson: (lessonId: string) => void;
+  onStartReview: (deckId: number, deckName: string) => void;
+  onSetup: () => void;
+  onEditPlan: () => void;
+}
+
+const LESSON_CHIPS = [
+  'today.chipListen',
+  'today.chipBuild',
+  'today.chipSpeak',
+];
+
+export function MandarinTodayCard({
+  plan,
+  onStartLesson,
+  onStartReview,
+  onSetup,
+  onEditPlan,
+}: MandarinTodayCardProps) {
+  const { colors } = useTheme();
+  const { t, language } = useTranslation();
+
+  const styles = useMemo(() => StyleSheet.create({
+    card: {
+      marginHorizontal: spacing.md,
+      marginTop: spacing.md,
+      marginBottom: spacing.sm,
+      padding: spacing.lg,
+      borderRadius: borderRadius.xl,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      shadowColor: colors.shadow,
+      shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: 0.1,
+      shadowRadius: 14,
+      elevation: 4,
+    },
+    accentLine: {
+      position: 'absolute',
+      top: 0,
+      left: spacing.lg,
+      right: spacing.lg,
+      height: 3,
+      borderBottomLeftRadius: borderRadius.full,
+      borderBottomRightRadius: borderRadius.full,
+    },
+    eyebrowRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+      marginBottom: spacing.sm,
+    },
+    eyebrowDot: {
+      width: 7,
+      height: 7,
+      borderRadius: borderRadius.full,
+      backgroundColor: colors.primary,
+    },
+    eyebrow: {
+      fontSize: typography.fontSize.xs,
+      fontWeight: typography.fontWeight.bold,
+      letterSpacing: 0.9,
+      color: colors.primary,
+    },
+    title: {
+      fontFamily: colors.headingFontFamily,
+      fontSize: typography.fontSize.xxl,
+      lineHeight: typography.fontSize.xxl * typography.lineHeight.tight,
+      fontWeight: typography.fontWeight.medium,
+      color: colors.text,
+      marginBottom: spacing.xs,
+    },
+    subtitle: {
+      fontSize: typography.fontSize.sm,
+      lineHeight: typography.fontSize.sm * typography.lineHeight.normal,
+      color: colors.textSecondary,
+      marginBottom: spacing.md,
+    },
+    chipRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: spacing.xs,
+      marginBottom: spacing.md,
+    },
+    chip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xs + 1,
+      borderRadius: borderRadius.full,
+      backgroundColor: colors.surfaceVariant,
+    },
+    chipText: {
+      fontSize: typography.fontSize.xs,
+      fontWeight: typography.fontWeight.semibold,
+      color: colors.textSecondary,
+    },
+    progressRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+      marginBottom: spacing.md,
+    },
+    progressText: {
+      fontSize: typography.fontSize.xs,
+      color: colors.textSecondary,
+      fontWeight: typography.fontWeight.medium,
+    },
+    actionRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+    },
+    editLink: {
+      paddingVertical: spacing.sm,
+      paddingHorizontal: spacing.xs,
+    },
+    editLinkText: {
+      fontSize: typography.fontSize.sm,
+      fontWeight: typography.fontWeight.semibold,
+      color: colors.textSecondary,
+    },
+    proofList: {
+      gap: spacing.sm,
+      marginBottom: spacing.md,
+    },
+    proofRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: spacing.sm,
+    },
+    proofText: {
+      flex: 1,
+      fontSize: typography.fontSize.sm,
+      lineHeight: typography.fontSize.sm * typography.lineHeight.normal,
+      color: colors.text,
+      fontWeight: typography.fontWeight.medium,
+    },
+    smallNote: {
+      fontSize: typography.fontSize.xs,
+      color: colors.textSecondary,
+      lineHeight: typography.fontSize.xs * typography.lineHeight.normal,
+      marginBottom: spacing.md,
+    },
+  }), [colors]);
+
+  if (plan.kind === 'setup') {
+    return (
+      <View style={styles.card}>
+        <View style={[styles.accentLine, { backgroundColor: colors.primary }]} />
+        <View style={styles.eyebrowRow}>
+          <View style={styles.eyebrowDot} />
+          <Text style={styles.eyebrow}>{t('today.eyebrowSetup')}</Text>
+        </View>
+        <Text style={styles.title}>{t('today.setupTitle')}</Text>
+        <Text style={styles.subtitle}>{t('today.setupBody')}</Text>
+        <Text style={styles.smallNote}>{t('today.setupHint')}</Text>
+        <Button title={t('today.setupCta')} onPress={onSetup} fullWidth />
+      </View>
+    );
+  }
+
+  if (plan.kind === 'lesson') {
+    return (
+      <View style={styles.card}>
+        <View style={[styles.accentLine, { backgroundColor: colors.primary }]} />
+        <View style={styles.eyebrowRow}>
+          <View style={styles.eyebrowDot} />
+          <Text style={styles.eyebrow}>
+            {t('today.eyebrowLesson', { minutes: String(plan.minutes) })}
+          </Text>
+        </View>
+        <Text style={styles.title}>{plan.title}</Text>
+        <Text style={styles.subtitle}>{plan.subtitle}</Text>
+        <View style={styles.chipRow}>
+          {LESSON_CHIPS.map((key) => (
+            <View key={key} style={styles.chip}>
+              <Text style={styles.chipText}>{t(key)}</Text>
+            </View>
+          ))}
+        </View>
+        <View style={styles.progressRow}>
+          <Ionicons name="flag-outline" size={14} color={colors.primary} />
+          <Text style={styles.progressText}>
+            {t('today.lessonProgress', {
+              completed: String(plan.completedLessons),
+              total: String(plan.totalLessons),
+            })}
+          </Text>
+        </View>
+        <View style={styles.actionRow}>
+          <View style={{ flex: 1 }}>
+            <Button
+              title={t('today.startLesson')}
+              onPress={() => onStartLesson(plan.lessonId)}
+              fullWidth
+            />
+          </View>
+          <Pressable
+            style={styles.editLink}
+            onPress={onEditPlan}
+            accessibilityRole="button"
+            accessibilityLabel={t('today.editPlan')}
+          >
+            <Text style={styles.editLinkText}>{t('today.editPlan')}</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+
+  if (plan.kind === 'review') {
+    return (
+      <View style={styles.card}>
+        <View style={[styles.accentLine, { backgroundColor: colors.secondary }]} />
+        <View style={styles.eyebrowRow}>
+          <View style={[styles.eyebrowDot, { backgroundColor: colors.secondary }]} />
+          <Text style={[styles.eyebrow, { color: colors.secondary }]}>
+            {t('today.eyebrowReview', { minutes: String(plan.minutes) })}
+          </Text>
+        </View>
+        <Text style={styles.title}>{t('today.reviewTitle')}</Text>
+        <Text style={styles.subtitle}>
+          {t('today.reviewBody', { count: String(plan.dueCount) })}
+        </Text>
+        <View style={styles.chipRow}>
+          <View style={styles.chip}>
+            <Ionicons name="repeat-outline" size={12} color={colors.textSecondary} />
+            <Text style={styles.chipText}>{t('today.chipSpaced')}</Text>
+          </View>
+          <View style={styles.chip}>
+            <Ionicons name="time-outline" size={12} color={colors.textSecondary} />
+            <Text style={styles.chipText}>
+              {t('onboarding.minutesValue', { count: String(plan.minutes) })}
+            </Text>
+          </View>
+        </View>
+        <View style={styles.actionRow}>
+          <View style={{ flex: 1 }}>
+            <Button
+              title={t('today.startReview')}
+              onPress={() => onStartReview(plan.deckId, plan.deckName)}
+              fullWidth
+            />
+          </View>
+          <Pressable
+            style={styles.editLink}
+            onPress={onEditPlan}
+            accessibilityRole="button"
+            accessibilityLabel={t('today.editPlan')}
+          >
+            <Text style={styles.editLinkText}>{t('today.editPlan')}</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+
+  const nextReviewKey = plan.nextReviewDate ? toLocalDateKey(plan.nextReviewDate) : null;
+  const nextReviewWhen = nextReviewKey
+    ? nextReviewKey === toLocalDateKey(addLocalDays(new Date(), 1))
+      ? t('today.whenTomorrow')
+      : new Date(plan.nextReviewDate as string).toLocaleDateString(
+          language === 'zh' ? 'zh-CN' : 'en-US',
+          { month: 'short', day: 'numeric' }
+        )
+    : null;
+
+  return (
+    <View style={styles.card}>
+      <View style={[styles.accentLine, { backgroundColor: colors.success }]} />
+      <View style={styles.eyebrowRow}>
+        <View style={[styles.eyebrowDot, { backgroundColor: colors.success }]} />
+        <Text style={[styles.eyebrow, { color: colors.success }]}>
+          {t('today.eyebrowDone')}
+        </Text>
+      </View>
+      <Text style={styles.title}>{t('today.doneTitle')}</Text>
+      <Text style={styles.subtitle}>
+        {plan.nextReviewDate && nextReviewWhen && plan.nextReviewCount > 0
+          ? t('today.doneNextReview', {
+              when: nextReviewWhen,
+              count: String(plan.nextReviewCount),
+            })
+          : t('today.doneNoScheduled')}
+      </Text>
+      <View style={styles.proofList}>
+        {plan.independentCanDos.map((title) => (
+          <View key={title} style={styles.proofRow}>
+            <Ionicons name="checkmark-circle" size={18} color={colors.success} />
+            <Text style={styles.proofText}>{title}</Text>
+          </View>
+        ))}
+        {plan.supportedCanDos.map((title) => (
+          <View key={title} style={styles.proofRow}>
+            <Ionicons name="ellipse-outline" size={18} color={colors.warning} />
+            <Text style={styles.proofText}>{title}</Text>
+          </View>
+        ))}
+        {plan.needsPracticeCanDos.map((title) => (
+          <View key={title} style={styles.proofRow}>
+            <Ionicons name="alert-circle-outline" size={18} color={colors.warning} />
+            <Text style={styles.proofText}>{title}</Text>
+          </View>
+        ))}
+      </View>
+      <Pressable
+        style={styles.editLink}
+        onPress={onEditPlan}
+        accessibilityRole="button"
+        accessibilityLabel={t('today.editPlan')}
+      >
+        <Text style={styles.editLinkText}>{t('today.editPlan')}</Text>
+      </Pressable>
+    </View>
+  );
+}

@@ -1,9 +1,37 @@
 import * as database from '../database';
-import { Deck, Card } from '../../models/types';
+import { Deck, Card, ReviewRating } from '../../models/types';
+import { previewRating } from '../../utils/ratings';
+import { toLocalDateKey } from '../../utils/dates';
+
+async function getCardState(cardId: number) {
+  const card = await database.getCardById(cardId);
+  const review = await database.getReviewByCardId(cardId);
+  if (!card || !review) throw new Error('card/review missing in test');
+  return {
+    ...card,
+    ease_factor: review.ease_factor,
+    interval: review.interval,
+    repetitions: review.repetitions,
+    next_review_date: review.next_review_date,
+    last_review_date: review.last_review_date,
+  };
+}
+
+async function clearReviewEvents() {
+  const events = await database.getAllReviewEvents();
+  const db = await database.getDatabase();
+  for (const event of events) {
+    await db.runAsync('DELETE FROM review_events WHERE id = ?', [event.id]);
+  }
+}
 
 describe('Database Operations', () => {
   beforeAll(async () => {
     await database.getDatabase();
+  });
+
+  beforeEach(async () => {
+    await clearReviewEvents();
   });
 
   describe('Deck operations', () => {
@@ -544,103 +572,111 @@ describe('Database Operations', () => {
   });
 
   describe('getStreak', () => {
-    async function setReviewDate(cardId: number, dateStr: string) {
-      const db = await database.getDatabase();
-      await db.runAsync(
-        'UPDATE reviews SET last_review_date = ? WHERE card_id = ?',
-        [dateStr, cardId]
-      );
+    async function reviewCardOn(
+      cardId: number,
+      daysAgo: number,
+      rating: ReviewRating = 'good'
+    ) {
+      const card = await database.getCardById(cardId);
+      const review = await database.getReviewByCardId(cardId);
+      if (!card || !review) throw new Error('card/review missing in test');
+      const state = {
+        ...card,
+        ease_factor: review.ease_factor,
+        interval: review.interval,
+        repetitions: review.repetitions,
+        next_review_date: review.next_review_date,
+        last_review_date: review.last_review_date,
+      };
+      const date = new Date();
+      date.setDate(date.getDate() - daysAgo);
+      date.setHours(10, 0, 0, 0);
+      await database.recordDailyReview(state, rating, previewRating(state, rating), {
+        reviewedAt: date.toISOString(),
+        sessionId: 'streak-test',
+      });
     }
 
-    function dateStr(daysAgo: number): string {
-      const d = new Date();
-      d.setDate(d.getDate() - daysAgo);
-      return d.toISOString();
-    }
-
-    async function createCardWithDate(deckId: number, front: string, back: string, daysAgo: number) {
-      const card = await database.createCard(deckId, front, back);
-      await setReviewDate(card.id, dateStr(daysAgo));
-      return card;
-    }
-
-    test('no reviews → streak 0, multiplier 1', async () => {
-      const { streak, multiplier } = await database.getStreak();
-      expect(streak).toBeGreaterThanOrEqual(0);
-      expect(multiplier).toBeGreaterThanOrEqual(1);
+    test('no events → streak 0, activeToday false', async () => {
+      const { streak, activeToday } = await database.getStreak();
+      expect(streak).toBe(0);
+      expect(activeToday).toBe(false);
     });
 
-    test('single review today → streak 1, multiplier 1', async () => {
+    test('single review today → streak 1, activeToday true', async () => {
       const deck = await database.createDeck('Streak Test 1', '');
-      await createCardWithDate(deck.id, 'F', 'B', 0);
-      const { streak, multiplier } = await database.getStreak();
-      expect(streak).toBe(1);
-      expect(multiplier).toBe(1);
+      const card = await database.createCard(deck.id, 'F', 'B');
+      await reviewCardOn(card.id, 0);
+      const { streak, activeToday } = await database.getStreak();
+      expect({ streak, activeToday }).toEqual({ streak: 1, activeToday: true });
+      expect((await database.getReviewAnalytics()).newCardsIntroducedToday).toBe(1);
       await database.deleteDeck(deck.id);
     });
 
-    test('3 consecutive days → streak 3, multiplier 2', async () => {
+    test('reviewing the same card on consecutive days builds the streak', async () => {
       const deck = await database.createDeck('Streak Test 3', '');
-      await createCardWithDate(deck.id, 'a', 'A', 0);
-      await createCardWithDate(deck.id, 'b', 'B', 1);
-      await createCardWithDate(deck.id, 'c', 'C', 2);
-      const { streak, multiplier } = await database.getStreak();
-      expect(streak).toBeGreaterThanOrEqual(3);
-      expect(multiplier).toBeGreaterThanOrEqual(2);
-      await database.deleteDeck(deck.id);
-    });
-
-    test('7 consecutive days → multiplier >= 3', async () => {
-      const deck = await database.createDeck('Streak Test 7', '');
-      for (let i = 0; i < 7; i++) {
-        await createCardWithDate(deck.id, `d${i}`, `D${i}`, i);
-      }
-      const { streak, multiplier } = await database.getStreak();
-      expect(streak).toBeGreaterThanOrEqual(7);
-      expect(multiplier).toBeGreaterThanOrEqual(3);
-      await database.deleteDeck(deck.id);
-    });
-
-    test('14 consecutive days → multiplier >= 4', async () => {
-      const deck = await database.createDeck('Streak Test 14', '');
-      for (let i = 0; i < 14; i++) {
-        await createCardWithDate(deck.id, `e${i}`, `E${i}`, i);
-      }
-      const { streak, multiplier } = await database.getStreak();
-      expect(streak).toBeGreaterThanOrEqual(14);
-      expect(multiplier).toBeGreaterThanOrEqual(4);
-      await database.deleteDeck(deck.id);
-    });
-
-    test('30 consecutive days → multiplier >= 5', async () => {
-      const deck = await database.createDeck('Streak Test 30', '');
-      for (let i = 0; i < 30; i++) {
-        await createCardWithDate(deck.id, `f${i}`, `F${i}`, i);
-      }
-      const { streak, multiplier } = await database.getStreak();
-      expect(streak).toBeGreaterThanOrEqual(30);
-      expect(multiplier).toBeGreaterThanOrEqual(5);
+      const card = await database.createCard(deck.id, 'a', 'A');
+      await reviewCardOn(card.id, 2);
+      await reviewCardOn(card.id, 1);
+      await reviewCardOn(card.id, 0);
+      const { streak, activeToday } = await database.getStreak();
+      expect({ streak, activeToday }).toEqual({ streak: 3, activeToday: true });
+      const analytics = await database.getReviewAnalytics();
+      expect(analytics.reviewsToday).toBe(1);
+      expect(analytics.attemptsToday).toBe(1);
+      // The card was introduced two days ago, not today.
+      expect(analytics.newCardsIntroducedToday).toBe(0);
       await database.deleteDeck(deck.id);
     });
 
     test('gap of one day breaks streak (today + 2 days ago only)', async () => {
       const deck = await database.createDeck('Streak Gap', '');
-      await createCardWithDate(deck.id, 'g1', 'G1', 0);
-      await createCardWithDate(deck.id, 'g2', 'G2', 2);
+      const card = await database.createCard(deck.id, 'g1', 'G1');
+      await reviewCardOn(card.id, 2);
+      await reviewCardOn(card.id, 0);
       const { streak } = await database.getStreak();
-      expect(streak).toBeGreaterThanOrEqual(1);
+      expect(streak).toBe(1);
       await database.deleteDeck(deck.id);
     });
 
-    test('multiple reviews on same day do not double-count', async () => {
+    test('multiple attempts today count as one reviewed card, not one review event', async () => {
       const deck = await database.createDeck('Streak SameDay', '');
       const c1 = await database.createCard(deck.id, 'h1', 'H1');
       const c2 = await database.createCard(deck.id, 'h2', 'H2');
-      const today = dateStr(0);
-      await setReviewDate(c1.id, today);
-      await setReviewDate(c2.id, today);
-      const { streak } = await database.getStreak();
-      expect(streak).toBeGreaterThanOrEqual(1);
+      await reviewCardOn(c1.id, 0);
+      await reviewCardOn(c2.id, 0);
+      await reviewCardOn(c1.id, 0, 'again');
+
+      const analytics = await database.getReviewAnalytics();
+      expect(analytics.reviewsToday).toBe(2);
+      expect(analytics.attemptsToday).toBe(3);
+      expect(analytics.newCardsIntroducedToday).toBe(2);
+      expect((await database.getStreak()).streak).toBe(1);
+      await database.deleteDeck(deck.id);
+    });
+
+    test('freeflow is visible in activity but not counted as a scheduled review', async () => {
+      const deck = await database.createDeck('Freeflow Log', '');
+      const card = await database.createCard(deck.id, 'f', 'F');
+      const review = await database.getReviewByCardId(card.id);
+      const state = {
+        ...card,
+        ease_factor: review!.ease_factor,
+        interval: review!.interval,
+        repetitions: review!.repetitions,
+        next_review_date: review!.next_review_date,
+        last_review_date: review!.last_review_date,
+      };
+      await database.recordFreeflowAttempt(state, { reviewedAt: new Date().toISOString() });
+      const events = await database.getReviewEventsForCard(card.id);
+      const analytics = await database.getReviewAnalytics();
+      expect(events).toHaveLength(1);
+      expect(events[0].mode).toBe('freeflow');
+      expect(events[0].quality).toBeNull();
+      expect(analytics.attemptsToday).toBe(1);
+      expect(analytics.reviewsToday).toBe(0);
+      expect(analytics.newCardsIntroducedToday).toBe(0);
+      expect(analytics.streak).toBe(1);
       await database.deleteDeck(deck.id);
     });
   });
@@ -814,5 +850,260 @@ describe('Database Operations', () => {
       expect(remaining).toEqual([]);
     });
   });
-});
 
+  describe('Review event history', () => {
+    test('records full before/after state and appends later attempts', async () => {
+      const deck = await database.createDeck('Event History Deck', '');
+      const card = await database.createCard(deck.id, 'hola', 'hello');
+      try {
+        const state = await getCardState(card.id);
+        const next = previewRating(state, 'good');
+        const reviewedAt = new Date(2026, 11, 20, 9, 30, 0).toISOString();
+
+        await database.recordDailyReview(state, 'good', next, {
+          reviewedAt,
+          sessionId: 'session-1',
+          durationMs: 1234,
+        });
+
+        const events = await database.getReviewEventsForCard(card.id);
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+          cardId: card.id,
+          mode: 'daily',
+          rating: 'good',
+          quality: 4,
+          wasNew: true,
+          reviewedAt,
+          reviewedLocalDate: toLocalDateKey(reviewedAt),
+          intervalBefore: 0,
+          repetitionsBefore: 0,
+          intervalAfter: next.interval,
+          repetitionsAfter: next.repetitions,
+          nextReviewAfter: next.nextReviewDate,
+          sessionId: 'session-1',
+          durationMs: 1234,
+        });
+        expect((await database.getReviewByCardId(card.id))!.last_review_date).toBe(reviewedAt);
+
+        const secondState = await getCardState(card.id);
+        const secondNext = previewRating(secondState, 'hard');
+        await database.recordDailyReview(secondState, 'hard', secondNext, {
+          reviewedAt: new Date(new Date(reviewedAt).getTime() + 60_000).toISOString(),
+        });
+
+        const after = await database.getReviewEventsForCard(card.id);
+        expect(after).toHaveLength(2);
+        expect(after[0]).toEqual(events[0]);
+        expect(after[1]).toMatchObject({
+          rating: 'hard',
+          quality: 3,
+          wasNew: false,
+          intervalBefore: events[0].intervalAfter,
+          repetitionsBefore: events[0].repetitionsAfter,
+        });
+      } finally {
+        await database.deleteDeck(deck.id);
+      }
+    });
+
+    test('an Again then Good chain uses the post-lapse schedule, not the stale one', async () => {
+      const deck = await database.createDeck('Lapse Chain Deck', '');
+      const card = await database.createCard(deck.id, 'otra vez', 'again');
+      try {
+        await database.updateReview(card.id, 2.5, 10, 5, '2027-01-01T00:00:00.000Z');
+        const firstState = await getCardState(card.id);
+        const again = previewRating(firstState, 'again');
+        await database.recordDailyReview(firstState, 'again', again, {
+          reviewedAt: new Date().toISOString(),
+        });
+
+        const afterAgain = await getCardState(card.id);
+        expect(afterAgain.interval).toBe(1);
+        expect(afterAgain.repetitions).toBe(0);
+
+        const good = previewRating(afterAgain, 'good');
+        expect(good.interval).toBe(1);
+        expect(good.repetitions).toBe(1);
+        await database.recordDailyReview(afterAgain, 'good', good, {
+          reviewedAt: new Date(Date.now() + 60_000).toISOString(),
+        });
+
+        const finalState = await getCardState(card.id);
+        expect(finalState.interval).toBe(1);
+        expect(finalState.repetitions).toBe(1);
+
+        const events = await database.getReviewEventsForCard(card.id);
+        expect(events.map((event) => event.rating)).toEqual(['again', 'good']);
+        expect(events[1].intervalBefore).toBe(1);
+        expect(events[1].repetitionsBefore).toBe(0);
+      } finally {
+        await database.deleteDeck(deck.id);
+      }
+    });
+
+    test('preserves history and consumed budget when the card and deck are deleted', async () => {
+      const deck = await database.createDeck('History Retention Deck', '');
+      const card = await database.createCard(deck.id, 'history', 'HISTORY');
+      const now = new Date();
+      now.setHours(12, 0, 0, 0);
+      const state = await getCardState(card.id);
+      await database.recordDailyReview(state, 'good', previewRating(state, 'good'), {
+        reviewedAt: now.toISOString(),
+      });
+
+      await database.deleteDeck(deck.id);
+
+      expect(await database.getReviewEventsForCard(card.id)).toHaveLength(1);
+      expect((await database.getReviewAnalytics(now)).newCardsIntroducedToday).toBe(1);
+
+      const nextDeck = await database.createDeck('Budget After Delete Deck', '');
+      await database.createCard(nextDeck.id, 'next', 'NEXT');
+      try {
+        const queue = await database.getCardsDueForReview(nextDeck.id, {
+          newCardLimit: 1,
+          now: new Date(now.getTime() + 60_000),
+        });
+        expect(queue).toHaveLength(0);
+      } finally {
+        await database.deleteDeck(nextDeck.id);
+      }
+    });
+
+    test('repairs a missing schedule row instead of recording a phantom review', async () => {
+      const deck = await database.createDeck('Missing Schedule Deck', '');
+      const card = await database.createCard(deck.id, 'repair', 'REPAIR');
+      try {
+        const db = await database.getDatabase();
+        await db.runAsync('DELETE FROM reviews WHERE card_id = ?', [card.id]);
+        expect(await database.getReviewByCardId(card.id)).toBeNull();
+
+        const state = {
+          ...card,
+          ease_factor: 2.5,
+          interval: 0,
+          repetitions: 0,
+          next_review_date: '1970-01-01T00:00:00.000Z',
+          last_review_date: null,
+        };
+        const next = previewRating(state, 'good');
+        const reviewedAt = new Date().toISOString();
+        await database.recordDailyReview(state, 'good', next, { reviewedAt });
+
+        const repaired = await database.getReviewByCardId(card.id);
+        expect(repaired).not.toBeNull();
+        expect(repaired!.repetitions).toBe(next.repetitions);
+        expect(repaired!.interval).toBe(next.interval);
+        expect(repaired!.last_review_date).toBe(reviewedAt);
+        expect(await database.getReviewEventsForCard(card.id)).toHaveLength(1);
+      } finally {
+        await database.deleteDeck(deck.id);
+      }
+    });
+  });
+
+  describe('New-card budget and workload forecast', () => {
+    test('introduces only the daily budget, then subtracts cards already introduced', async () => {
+      const deck = await database.createDeck('Budget Deck', '');
+      try {
+        for (let i = 0; i < 4; i++) {
+          await database.createCard(deck.id, `new${i}`, `N${i}`);
+        }
+        const now = new Date();
+        now.setHours(12, 0, 0, 0);
+
+        const firstQueue = await database.getCardsDueForReview(deck.id, {
+          newCardLimit: 2,
+          now,
+        });
+        expect(firstQueue).toHaveLength(2);
+        expect(firstQueue.every((card) => card.last_review_date === null)).toBe(true);
+
+        const picked = firstQueue[0];
+        await database.recordDailyReview(picked, 'good', previewRating(picked, 'good'), {
+          reviewedAt: now.toISOString(),
+        });
+
+        const secondQueue = await database.getCardsDueForReview(deck.id, {
+          newCardLimit: 2,
+          now: new Date(now.getTime() + 60_000),
+        });
+        expect(secondQueue).toHaveLength(1);
+        expect(secondQueue[0].id).not.toBe(picked.id);
+      } finally {
+        await database.deleteDeck(deck.id);
+      }
+    });
+
+    test('newCardLimit 0 still returns due reviews and never new cards', async () => {
+      const deck = await database.createDeck('Zero Budget Deck', '');
+      try {
+        const dueCard = await database.createCard(deck.id, 'due', 'DUE');
+        await database.createCard(deck.id, 'new', 'NEW');
+        const state = await getCardState(dueCard.id);
+        const now = new Date();
+        now.setHours(12, 0, 0, 0);
+        await database.recordDailyReview(state, 'good', previewRating(state, 'good'), {
+          reviewedAt: now.toISOString(),
+        });
+
+        const future = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
+        const queue = await database.getCardsDueForReview(deck.id, {
+          newCardLimit: 0,
+          now: future,
+        });
+        expect(queue).toHaveLength(1);
+        expect(queue[0].id).toBe(dueCard.id);
+      } finally {
+        await database.deleteDeck(deck.id);
+      }
+    });
+
+    test('forecast has seven days and reflects the remaining new-card budget', async () => {
+      const deck = await database.createDeck('Forecast Deck', '');
+      try {
+        for (let i = 0; i < 4; i++) {
+          await database.createCard(deck.id, `forecast${i}`, `F${i}`);
+        }
+        const now = new Date();
+        now.setHours(12, 0, 0, 0);
+
+        const baseline = await database.getWorkloadForecast(0, now);
+        const before = await database.getWorkloadForecast(3, now);
+        expect(before.days).toHaveLength(7);
+        expect(before.plannedNewToday).toBe(3);
+        expect(before.days[0].plannedNew).toBe(3);
+        expect(before.days[0].total).toBe(before.days[0].dueReviews + 3);
+        // Today's planned first reviews are scheduled for tomorrow by SM-2.
+        expect(before.days[1].dueReviews - baseline.days[1].dueReviews).toBe(3);
+        for (let i = 1; i < before.days.length; i++) {
+          expect(before.days[i].plannedNew).toBe(0);
+          expect(before.days[i].total).toBe(before.days[i].dueReviews);
+        }
+
+        const state = await getCardState((await database.getCardsByDeckId(deck.id))[0].id);
+        await database.recordDailyReview(state, 'good', previewRating(state, 'good'), {
+          reviewedAt: now.toISOString(),
+        });
+
+        const after = await database.getWorkloadForecast(3, now);
+        expect(after.plannedNewToday).toBe(2);
+        expect(after.newCardsIntroducedToday).toBe(1);
+        // One projected card became a real scheduled review and two remain planned.
+        expect(after.days[1].dueReviews).toBe(before.days[1].dueReviews);
+      } finally {
+        await database.deleteDeck(deck.id);
+      }
+    });
+
+    test('schema migration version is recorded', async () => {
+      const db = await database.getDatabase();
+      const rows = await db.getAllAsync<{ version: number }>(
+        'SELECT version FROM schema_migrations'
+      );
+      const versions = rows.map((row) => Number(row.version));
+      expect(versions).toEqual(expect.arrayContaining([1, 2]));
+      expect(Array.isArray(await database.getAllReviewEvents())).toBe(true);
+    });
+  });
+});

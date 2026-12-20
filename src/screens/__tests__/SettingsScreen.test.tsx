@@ -17,6 +17,8 @@ jest.mock('../../utils/settings', () => ({
   setNotificationHour: jest.fn().mockResolvedValue(undefined),
   getNotificationMinute: jest.fn().mockResolvedValue(0),
   setNotificationMinute: jest.fn().mockResolvedValue(undefined),
+  getDailyNewCardLimit: jest.fn().mockResolvedValue(10),
+  setDailyNewCardLimit: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('../../utils/notifications', () => ({

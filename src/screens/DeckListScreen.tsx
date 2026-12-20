@@ -23,7 +23,7 @@ import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { Modal } from '../components/Modal';
 import { SkeletonCard } from '../components/Skeleton';
-import { createDeck, deleteDeck, getAllDecks, getDeckStats, getOrphanCardCount, getOrphanCards, moveCardsToDeck, deleteOrphanCards } from '../storage/database';
+import { createDeck, deleteDeck, getAllDecks, getDeckStats, getOrphanCardCount, getOrphanCards, moveCardsToDeck, deleteOrphanCards, isProtectedPackDeck } from '../storage/database';
 import { on, emit } from '../utils/eventBus';
 import { useTranslation } from '../i18n/TranslationContext';
 import { Deck } from '../models/types';
@@ -236,7 +236,14 @@ export default function DeckListScreen({ navigation }: Props) {
     }
   };
 
-  const handleDeleteDeck = (deck: DeckWithStats) => {
+  const handleDeleteDeck = async (deck: DeckWithStats) => {
+    if (await isProtectedPackDeck(deck.id)) {
+      Alert.alert(
+        t('deckDetail.packProtectedTitle'),
+        t('deckDetail.packProtectedMessage')
+      );
+      return;
+    }
     Alert.alert(
       'Delete Deck',
       `Delete "${deck.name}" and all its cards?`,
@@ -300,7 +307,9 @@ export default function DeckListScreen({ navigation }: Props) {
       variant="elevated"
       interactive
       onPress={() => navigation.navigate('DeckDetail', { deckId: item.id, deckName: item.name })}
-      onLongPress={() => handleDeleteDeck(item)}
+      onLongPress={() => {
+        void handleDeleteDeck(item);
+      }}
       delayLongPress={500}
     >
       <View style={styles.deckHeader}>

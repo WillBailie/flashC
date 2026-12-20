@@ -1,5 +1,6 @@
 import { CardWithReview } from '../storage/database';
 import { Quality } from '../models/types';
+import { SM2Result } from './spacedRepetition';
 
 export type Mode = 'daily' | 'freeflow';
 
@@ -16,6 +17,26 @@ export interface AdvanceResult {
   isFlipped: boolean;
   isComplete: boolean;
   stats: { reviewed: number };
+}
+
+/**
+ * Returns the in-memory card after a rating. This must be used before
+ * re-queueing an Again card so a later rating in the same session sees the
+ * post-lapse schedule rather than the stale pre-lapse one.
+ */
+export function applySchedulingResult(
+  card: CardWithReview,
+  result: SM2Result,
+  reviewedAt: string
+): CardWithReview {
+  return {
+    ...card,
+    ease_factor: result.easeFactor,
+    interval: result.interval,
+    repetitions: result.repetitions,
+    next_review_date: result.nextReviewDate,
+    last_review_date: reviewedAt,
+  };
 }
 
 export function advanceOnFlip(

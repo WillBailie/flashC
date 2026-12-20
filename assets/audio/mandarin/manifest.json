@@ -1,0 +1,12 @@
+[
+  { "key": "hello", "text": "你好。", "voice": "zm_010", "speed": 0.92 },
+  { "key": "order_coffee", "text": "我要一杯咖啡。", "voice": "zm_010", "speed": 0.92 },
+  { "key": "order_tea", "text": "我要一杯茶。", "voice": "zm_010", "speed": 0.92 },
+  { "key": "how_much", "text": "多少钱？", "voice": "zm_010", "speed": 0.92 },
+  { "key": "for_here", "text": "在这儿喝。", "voice": "zm_010", "speed": 0.92 },
+  { "key": "to_go", "text": "带走，谢谢。", "voice": "zm_010", "speed": 0.92 },
+  { "key": "dialogue_what_would_you_like", "text": "您好，您要点什么？", "voice": "zf_001", "speed": 0.92 },
+  { "key": "dialogue_order_coffee", "text": "您好。我要一杯咖啡。", "voice": "zm_010", "speed": 0.92 },
+  { "key": "dialogue_here_or_to_go", "text": "您在这儿喝还是带走？", "voice": "zf_001", "speed": 0.92 },
+  { "key": "dialogue_to_go_price", "text": "带走，谢谢。多少钱？", "voice": "zm_010", "speed": 0.92 }
+]

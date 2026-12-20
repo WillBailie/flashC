@@ -17,6 +17,8 @@ import ImportScreen from '../screens/ImportScreen';
 import TemplateListScreen from '../screens/TemplateListScreen';
 import StatsScreen from '../screens/StatsScreen';
 import ExportScreen from '../screens/ExportScreen';
+import MandarinOnboardingScreen from '../screens/MandarinOnboardingScreen';
+import LessonScreen from '../screens/LessonScreen';
 import * as Notifications from 'expo-notifications';
 import { initializeNotificationHandler, scheduleDailyReminder } from '../utils/notifications';
 import { getNotificationsEnabled, getNotificationHour, getNotificationMinute } from '../utils/settings';
@@ -31,6 +33,8 @@ export type RootStackParamList = {
   TemplateList: undefined;
   Stats: undefined;
   Export: undefined;
+  MandarinOnboarding: { edit?: boolean } | undefined;
+  Lesson: { lessonId?: string } | undefined;
 };
 
 export type TabParamList = {
@@ -159,6 +163,16 @@ export default function AppNavigator() {
           name="Export"
           component={ExportScreen}
           options={{ headerBackTitle: 'Back' }}
+        />
+        <Stack.Screen
+          name="MandarinOnboarding"
+          component={MandarinOnboardingScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="Lesson"
+          component={LessonScreen}
+          options={{ headerShown: false }}
         />
       </Stack.Navigator>
     </NavigationContainer>

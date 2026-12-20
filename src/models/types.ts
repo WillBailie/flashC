@@ -43,6 +43,32 @@ export interface Review {
 
 export type Quality = 0 | 1 | 2 | 3 | 4 | 5;
 
+export type ReviewRating = 'again' | 'hard' | 'good' | 'easy';
+
+export type ReviewMode = 'daily' | 'freeflow';
+
+export interface ReviewEvent {
+  id: number;
+  cardId: number;
+  mode: ReviewMode;
+  /** `legacy` marks a backfilled row reconstructed from the old reviews table. */
+  rating: ReviewRating | 'legacy' | null;
+  quality: Quality | null;
+  wasNew: boolean;
+  reviewedAt: string;
+  reviewedLocalDate: string;
+  easeFactorBefore: number;
+  intervalBefore: number;
+  repetitionsBefore: number;
+  nextReviewBefore: string;
+  easeFactorAfter: number | null;
+  intervalAfter: number | null;
+  repetitionsAfter: number | null;
+  nextReviewAfter: string | null;
+  sessionId: string | null;
+  durationMs: number | null;
+}
+
 export interface ReviewResult {
   cardId: number;
   quality: Quality;

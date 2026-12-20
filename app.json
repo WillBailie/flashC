@@ -31,7 +31,8 @@
       "expo-asset",
       "expo-sharing",
       "expo-font",
-      "expo-notifications"
+      "expo-notifications",
+      "expo-audio"
     ],
     "updates": {
       "url": "https://u.expo.dev/5cdf6502-d017-40de-87ee-decc88c1858c",

@@ -104,7 +104,7 @@ function parseInsert(sql: string, params: any[]): { table: string; values: Recor
 }
 
 function parseUpdate(sql: string, params: any[]): { table: string; updates: Record<string, any>; whereCol: string; whereVal: any } | null {
-  const match = sql.match(/UPDATE (\w+) SET (.*) WHERE (\w+) = \?/i);
+  const match = sql.match(/UPDATE\s+(\w+)\s+SET\s+([\s\S]*?)\s+WHERE\s+(\w+)\s*=\s*\?/i);
   if (!match) return null;
   const table = match[1];
   const setClause = match[2];

@@ -28,8 +28,8 @@ import { useFocusEffect, CompositeScreenProps } from '@react-navigation/native';
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useTheme, spacing, borderRadius, typography, withAlpha } from '../constants/theme';
-import { getGlobalStats, getStreak, importCards, createDeck, getAllDecks, getTemplateFields, getAllTemplates } from '../storage/database';
-import { getReverseMode, setReverseMode, getDailyLanguage, getDailyWordsData, setDailyWordsData as persistDailyWordsData, clearDailyWords, getApiKey, getDailyTemplateId, setDailyTemplateId } from '../utils/settings';
+import { getGlobalStats, getStreak, importCards, createDeck, getAllDecks, getTemplateFields, getAllTemplates, type GlobalStats } from '../storage/database';
+import { getReverseMode, setReverseMode, getDailyLanguage, getDailyWordsData, setDailyWordsData as persistDailyWordsData, clearDailyWords, getApiKey, getDailyTemplateId, setDailyTemplateId, getDailyNewCardLimit } from '../utils/settings';
 import { generateDailyWords } from '../utils/dailyWords';
 import { DailyWord, Deck, Template, TemplateField } from '../models/types';
 import { Modal } from '../components/Modal';
@@ -37,30 +37,37 @@ import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { useTranslation } from '../i18n/TranslationContext';
 import { RootStackParamList, TabParamList } from '../navigation/AppNavigator';
+import { toLocalDateKey } from '../utils/dates';
+import { MandarinTodayCard } from '../components/MandarinTodayCard';
+import { getMandarinTodayPlan, MandarinTodayPlan } from '../services/mandarinPlan';
 
 type Props = CompositeScreenProps<
   BottomTabScreenProps<TabParamList, 'Home'>,
   NativeStackScreenProps<RootStackParamList>
 >;
 
-interface HomeStats {
-  totalCards: number;
-  totalDecks: number;
-  dueCards: number;
-  reviewsToday: number;
-  avgEaseFactor: number;
-  masteredCards: number;
-}
+const EMPTY_STATS: GlobalStats = {
+  totalCards: 0,
+  totalDecks: 0,
+  totalTemplates: 0,
+  newCards: 0,
+  dueCards: 0,
+  reviewsToday: 0,
+  attemptsToday: 0,
+  newCardsIntroducedToday: 0,
+  avgEaseFactor: 2.5,
+  masteredCards: 0,
+  longIntervalReviewCount: 0,
+  longIntervalSuccessRate: null,
+};
 
 export default function HomeScreen({ navigation }: Props) {
-  const [stats, setStats] = useState<HomeStats>({
-    totalCards: 0, totalDecks: 0, dueCards: 0,
-    reviewsToday: 0, avgEaseFactor: 2.5, masteredCards: 0,
-  });
+  const [stats, setStats] = useState<GlobalStats>(EMPTY_STATS);
   const [freeflowModal, setFreeflowModal] = useState(false);
   const [freeflowCount, setFreeflowCount] = useState('10');
   const [streak, setStreak] = useState(0);
-  const [streakMultiplier, setStreakMultiplier] = useState(1);
+  const [dailyNewCardLimit, setDailyNewCardLimitState] = useState(10);
+  const [mandarinPlan, setMandarinPlan] = useState<MandarinTodayPlan | null>(null);
   const [reverseMode, setReverseModeState] = useState(false);
   const [dailyLanguage, setDailyLanguage] = useState('');
   const [dailyWordsData, setDailyWordsData] = useState<{ date: string; words: DailyWord[] }>({ date: '', words: [] });
@@ -85,27 +92,35 @@ export default function HomeScreen({ navigation }: Props) {
   );
   const { t } = useTranslation();
   const { colors } = useTheme();
+  const newToday = Math.max(
+    0,
+    Math.min(
+      stats.newCards ?? 0,
+      dailyNewCardLimit - (stats.newCardsIntroducedToday ?? 0)
+    )
+  );
+  const plannedToday = (stats.dueCards ?? 0) + newToday;
 
   const RING_RADIUS = 72;
   const RING_STROKE = 6;
   const RING_SIZE = (RING_RADIUS + RING_STROKE) * 2;
   const circumference = 2 * Math.PI * RING_RADIUS;
   const maxDue = stats.totalCards > 0 ? stats.totalCards : 800;
-  const dashOffset = circumference * (1 - Math.min(stats.dueCards, maxDue) / maxDue);
+  const dashOffset = circumference * (1 - Math.min(plannedToday, maxDue) / maxDue);
 
   const reduceMotion = useReduceMotion();
 
   const [displayDue, setDisplayDue] = useState(0);
 
   useEffect(() => {
-    if (stats.dueCards === 0) {
+    if (plannedToday === 0) {
       setDisplayDue(0);
       return;
     }
     let start: number | null = null;
     const duration = 1000;
     const from = displayDue;
-    const to = stats.dueCards;
+    const to = plannedToday;
     let rafId: number;
 
     const animate = (timestamp: number) => {
@@ -121,7 +136,7 @@ export default function HomeScreen({ navigation }: Props) {
 
     rafId = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(rafId);
-  }, [stats.dueCards, animateTrigger]);
+  }, [plannedToday, animateTrigger]);
 
   const dueScale = useSharedValue(1);
   const totalScale = useSharedValue(1);
@@ -152,16 +167,16 @@ export default function HomeScreen({ navigation }: Props) {
     );
   };
 
-  const prevDue = useRef(stats.dueCards);
+  const prevDue = useRef(plannedToday);
   const prevTotal = useRef(stats.totalCards);
   const prevStreak = useRef(streak);
 
   React.useEffect(() => {
-    if (prevDue.current !== stats.dueCards && prevDue.current !== 0) {
+    if (prevDue.current !== plannedToday && prevDue.current !== 0) {
       animateCounter(dueScale);
     }
-    prevDue.current = stats.dueCards;
-  }, [stats.dueCards]);
+    prevDue.current = plannedToday;
+  }, [plannedToday]);
 
   React.useEffect(() => {
     if (prevTotal.current !== stats.totalCards && prevTotal.current !== 0) {
@@ -202,12 +217,26 @@ export default function HomeScreen({ navigation }: Props) {
     setStats(s);
     const streakData = await getStreak();
     setStreak(streakData.streak);
-    setStreakMultiplier(streakData.multiplier);
+    const limit = await getDailyNewCardLimit().catch(() => 10);
+    setDailyNewCardLimitState(limit);
   }, [reduceMotion, triggerAnimation]);
+
+  const loadMandarinPlan = useCallback(async () => {
+    try {
+      setMandarinPlan(await getMandarinTodayPlan());
+    } catch (error: unknown) {
+      // The rest of Home still works if the curated path cannot be read.
+      console.warn(
+        'loadMandarinPlan failed:',
+        error instanceof Error ? error.message : String(error)
+      );
+    }
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
       loadStats();
+      loadMandarinPlan();
       getReverseMode().then(setReverseModeState);
       getApiKey().then(setApiKey);
       getDailyLanguage().then((lang) => {
@@ -217,7 +246,7 @@ export default function HomeScreen({ navigation }: Props) {
         setDailyLanguage(lang);
       });
       getDailyWordsData().then((data) => {
-        const today = new Date().toISOString().slice(0, 10);
+        const today = toLocalDateKey(new Date());
         if (data.date !== today) {
           clearDailyWords();
           setDailyWordsData({ date: '', words: [] });
@@ -225,17 +254,18 @@ export default function HomeScreen({ navigation }: Props) {
           setDailyWordsData(data);
         }
       });
-    }, [loadStats])
+    }, [loadStats, loadMandarinPlan])
   );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await loadStats();
+    await loadMandarinPlan();
     await getReverseMode().then(setReverseModeState);
     await getDailyLanguage().then(setDailyLanguage);
     await getApiKey().then(setApiKey);
     await getDailyWordsData().then((data) => {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = toLocalDateKey(new Date());
       if (data.date !== today) {
         clearDailyWords();
         setDailyWordsData({ date: '', words: [] });
@@ -244,11 +274,7 @@ export default function HomeScreen({ navigation }: Props) {
       }
     });
     setRefreshing(false);
-  }, [loadStats]);
-
-  const masteredPct = stats.totalCards > 0
-    ? Math.round((stats.masteredCards / stats.totalCards) * 100)
-    : 0;
+  }, [loadStats, loadMandarinPlan]);
 
   const handleReverseToggle = useCallback(async (value: boolean) => {
     setReverseModeState(value);
@@ -473,16 +499,6 @@ export default function HomeScreen({ navigation }: Props) {
       fontWeight: typography.fontWeight.heavy,
       color: colors.warning,
     },
-    streakMult: {
-      fontSize: typography.fontSize.xs,
-      fontWeight: typography.fontWeight.bold,
-      color: colors.warning,
-      backgroundColor: withAlpha(colors.warning, 0.15),
-      paddingHorizontal: 6,
-      paddingVertical: 2,
-      borderRadius: borderRadius.sm,
-      overflow: 'hidden',
-    },
     streakBar: {
       flexDirection: 'row',
       gap: 2,
@@ -546,7 +562,7 @@ export default function HomeScreen({ navigation }: Props) {
   const doGenerateDailyWords = useCallback(async (templateId: number | null) => {
     setDailyGenerating(true);
     setDailyError(false);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = toLocalDateKey(new Date());
 
     try {
       const words = await generateDailyWords(dailyLanguage, apiKey, templateId ?? undefined);
@@ -651,8 +667,19 @@ export default function HomeScreen({ navigation }: Props) {
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} colors={[colors.primary]} />
       }>
+      {mandarinPlan && (
+        <MandarinTodayCard
+          plan={mandarinPlan}
+          onSetup={() => navigation.navigate('MandarinOnboarding', {})}
+          onEditPlan={() => navigation.navigate('MandarinOnboarding', { edit: true })}
+          onStartLesson={(lessonId) => navigation.navigate('Lesson', { lessonId })}
+          onStartReview={(deckId, deckName) =>
+            navigation.navigate('Practice', { deckId, deckName, mode: 'daily' })
+          }
+        />
+      )}
       {/* ——— Hero ——— */}
-      <View style={styles.hero}>
+      <View style={[styles.hero, mandarinPlan && { paddingTop: spacing.lg }]}>
 
         {streak > 0 && (
           <View style={styles.streakPill}>
@@ -689,12 +716,14 @@ export default function HomeScreen({ navigation }: Props) {
             </Svg>
             <View style={styles.ringCenter}>
               <Animated.Text style={[styles.ringPct, dueAnimatedStyle]}>{displayDue}</Animated.Text>
-              <Text style={styles.ringPctLabel}>DUE</Text>
+              <Text style={styles.ringPctLabel}>{t('home.today')}</Text>
             </View>
           </View>
         </View>
 
-        <Text style={styles.heroSubtitle}>{stats.reviewsToday} cards reviewed today</Text>
+        <Text style={styles.heroSubtitle}>
+          {t('home.cardsReviewedTodayCount', { count: String(stats.reviewsToday) })}
+        </Text>
       </View>
 
       {/* ——— Mode Cards ——— */}
@@ -718,14 +747,14 @@ export default function HomeScreen({ navigation }: Props) {
             activeOpacity={1}
             onPress={() => navigation.navigate('Practice', { mode: 'daily', reverse: reverseMode })}
             accessibilityRole="button"
-            accessibilityLabel={t('a11y.dailyReview', { count: String(stats.dueCards) })}
+            accessibilityLabel={t('a11y.dailyReview', { count: String(plannedToday) })}
           >
             <View style={[styles.modeCardAccent, { backgroundColor: colors.primary }]} />
             <View style={[styles.modeCardIconWrap, { backgroundColor: withAlpha(colors.primary, 0.12) }]}>
               <Ionicons name="calendar" size={18} color={colors.primary} />
             </View>
-            <Animated.Text style={[styles.modeCardValue, dueAnimatedStyle]}>{stats.dueCards}</Animated.Text>
-             <Text style={styles.modeCardLabel}>{t('home.dueToday')}</Text>
+            <Animated.Text style={[styles.modeCardValue, dueAnimatedStyle]}>{plannedToday}</Animated.Text>
+             <Text style={styles.modeCardLabel}>{t('home.toStudy')}</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -753,19 +782,19 @@ export default function HomeScreen({ navigation }: Props) {
           <Text style={styles.statPillLabel}>{t('home.today')}</Text>
         </View>
         <View style={styles.statPill}>
-          <Ionicons name="folder" size={14} color={colors.primary} />
-          <Text style={styles.statPillValue}>{stats.totalDecks}</Text>
-          <Text style={styles.statPillLabel}>{t('home.decks')}</Text>
+          <Ionicons name="calendar-outline" size={14} color={colors.primary} />
+          <Text style={styles.statPillValue}>{stats.dueCards}</Text>
+          <Text style={styles.statPillLabel}>{t('home.dueReviews')}</Text>
         </View>
         <View style={styles.statPill}>
-          <Ionicons name="trophy" size={14} color={colors.warning} />
-          <Text style={styles.statPillValue}>{masteredPct}%</Text>
-          <Text style={styles.statPillLabel}>{t('home.mastered')}</Text>
+          <Ionicons name="sparkles-outline" size={14} color={colors.secondary} />
+          <Text style={styles.statPillValue}>{newToday}</Text>
+          <Text style={styles.statPillLabel}>{t('home.newInPlan')}</Text>
         </View>
         <View style={styles.statPill}>
-          <Ionicons name="trending-up" size={14} color={colors.secondary} />
-          <Text style={styles.statPillValue}>{stats.avgEaseFactor.toFixed(1)}×</Text>
-          <Text style={styles.statPillLabel}>{t('home.avgEase')}</Text>
+          <Ionicons name="library-outline" size={14} color={colors.warning} />
+          <Text style={styles.statPillValue}>{stats.newCards}</Text>
+          <Text style={styles.statPillLabel}>{t('home.newAvailable')}</Text>
         </View>
       </View>
 
@@ -786,7 +815,6 @@ export default function HomeScreen({ navigation }: Props) {
                 <View style={styles.streakRow}>
                   <Text style={styles.streakCount}>{streak}</Text>
                   <Text style={styles.activityValue}> {t('home.dayStreak')}</Text>
-                  <Text style={styles.streakMult}> {streakMultiplier}x</Text>
                 </View>
                 <View style={styles.streakBar}>
                   {Array.from({ length: Math.min(streak, 14) }, (_, i) => (

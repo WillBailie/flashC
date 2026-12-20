@@ -1,0 +1,960 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linguivity — From flashcards to fluency</title>
+<style>
+  :root {
+    --paper: #FAF7F2;
+    --white: #FFFDF9;
+    --sand: #F2EBE1;
+    --sand-deep: #E9DFD2;
+    --ink: #2C2420;
+    --ink-soft: #4A3D36;
+    --muted: #7A6C62;
+    --faint: #A7998C;
+    --line: #E7DED2;
+    --terra: #C45D3E;
+    --terra-dark: #9E452C;
+    --terra-soft: #F8E5DC;
+    --sage: #5B8A72;
+    --sage-dark: #3F6A54;
+    --sage-soft: #E4EEE8;
+    --gold: #B98524;
+    --gold-soft: #F8EDD5;
+    --blue: #4F8197;
+    --blue-soft: #E4EFF4;
+    --shadow: 0 24px 70px -35px rgba(44, 36, 32, 0.38);
+    --sans: "Avenir Next", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    --serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+    --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    color: var(--ink);
+    background:
+      radial-gradient(circle at 10% 0%, rgba(196, 93, 62, 0.13), transparent 30rem),
+      radial-gradient(circle at 95% 30%, rgba(91, 138, 114, 0.12), transparent 26rem),
+      #DED5CA;
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+    line-height: 1.55;
+  }
+
+  .page {
+    width: min(1360px, calc(100% - 48px));
+    margin: 32px auto;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    border-radius: 32px;
+    background: var(--paper);
+    box-shadow: var(--shadow);
+  }
+
+  .icon {
+    width: 1.2em;
+    height: 1.2em;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vertical-align: middle;
+  }
+  .icon.fill { fill: currentColor; stroke: none; }
+
+  .eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 0 0 18px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    line-height: 1.4;
+    text-transform: uppercase;
+  }
+  .eyebrow .spark {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--terra);
+    box-shadow: 0 0 0 4px var(--terra-soft);
+  }
+  .eyebrow.on-dark { color: #C9BBAE; }
+  .eyebrow.on-dark .spark { background: #F5B89C; box-shadow: 0 0 0 4px rgba(245, 184, 156, 0.14); }
+
+  h1, h2, h3, p { margin-top: 0; }
+  h1, h2, .serif { font-family: var(--serif); font-weight: 500; letter-spacing: -0.035em; }
+  h2 {
+    max-width: 17ch;
+    margin-bottom: 0;
+    font-size: clamp(36px, 4.3vw, 58px);
+    line-height: 1.03;
+  }
+  h2 em, h1 em { color: var(--terra); font-style: italic; font-weight: 500; }
+  .lede {
+    max-width: 41rem;
+    color: var(--ink-soft);
+    font-size: clamp(17px, 1.7vw, 22px);
+    line-height: 1.5;
+  }
+
+  /* ——— Hero ——— */
+  .hero {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(330px, 0.75fr);
+    gap: 48px;
+    align-items: center;
+    padding: 72px 72px 58px;
+    overflow: hidden;
+    background:
+      linear-gradient(115deg, rgba(255, 253, 249, 0.68), transparent 55%),
+      var(--paper);
+  }
+  .hero::before {
+    content: "";
+    position: absolute;
+    top: -210px;
+    right: -120px;
+    width: 540px;
+    height: 540px;
+    border: 1px solid rgba(196, 93, 62, 0.18);
+    border-radius: 50%;
+    box-shadow: 0 0 0 42px rgba(196, 93, 62, 0.035), 0 0 0 92px rgba(196, 93, 62, 0.025);
+    pointer-events: none;
+  }
+  .hero-copy { position: relative; z-index: 1; }
+  .hero h1 {
+    max-width: 10ch;
+    margin: 0 0 25px;
+    font-size: clamp(58px, 8.5vw, 118px);
+    line-height: 0.88;
+  }
+  .hero .lede { margin-bottom: 27px; }
+  .hero-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: rgba(255, 253, 249, 0.65);
+    color: var(--ink-soft);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .pill .tiny-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--sage); }
+
+  .hero-art { position: relative; z-index: 1; min-height: 358px; }
+  .hero-art::before {
+    content: "";
+    position: absolute;
+    inset: 38px 20px 8px 8px;
+    border: 1px solid rgba(196, 93, 62, 0.28);
+    border-radius: 24px;
+    background: var(--terra-soft);
+    transform: rotate(-7deg);
+  }
+  .proof-card {
+    position: relative;
+    padding: 27px 26px 24px;
+    border-radius: 22px;
+    color: #FFF8F0;
+    background: var(--ink);
+    box-shadow: 0 28px 55px -28px rgba(44, 36, 32, 0.72);
+    transform: rotate(2.2deg);
+  }
+  .proof-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .proof-label { color: #EAC8B8; font-size: 10px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; }
+  .proof-seal {
+    display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%;
+    color: #DDF2E3; background: rgba(131, 190, 155, 0.18); border: 1px solid rgba(131, 190, 155, 0.35);
+  }
+  .proof-card h3 {
+    margin: 15px 0 16px;
+    font-family: var(--serif); font-size: 29px; font-weight: 500; line-height: 1.12; letter-spacing: -0.025em;
+  }
+  .proof-lines { display: grid; gap: 9px; margin: 0 0 22px; padding: 0; list-style: none; }
+  .proof-lines li { display: flex; gap: 9px; align-items: flex-start; color: #E6DAD0; font-size: 12px; line-height: 1.35; }
+  .proof-lines .icon { width: 15px; height: 15px; margin-top: 1px; color: #9AC4A9; }
+  .proof-foot { display: flex; justify-content: space-between; gap: 10px; padding-top: 14px; border-top: 1px solid rgba(255, 248, 240, 0.15); color: #BBADA1; font-size: 10.5px; }
+
+  /* ——— Definition strip ——— */
+  .definitions {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    background: #F6F0E8;
+  }
+  .definition { padding: 26px 32px 27px; }
+  .definition + .definition { border-left: 1px solid var(--line); }
+  .definition h3 { display: flex; align-items: baseline; gap: 9px; margin-bottom: 6px; font-size: 13px; font-weight: 800; letter-spacing: 0.15em; text-transform: uppercase; }
+  .definition h3 span { font-family: var(--mono); color: var(--terra); font-size: 10px; font-weight: 500; letter-spacing: 0; }
+  .definition p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+
+  /* ——— Shared sections ——— */
+  .section { padding: 76px 72px; }
+  .section-head {
+    display: flex; align-items: flex-end; justify-content: space-between; gap: 50px;
+    margin-bottom: 44px;
+  }
+  .section-head > p { max-width: 28rem; margin: 0 0 4px; color: var(--muted); font-size: 15px; line-height: 1.6; }
+  .section-rule { height: 1px; margin: 0 72px; background: var(--line); }
+
+  /* ——— Shifts ——— */
+  .shift-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+  .shift-card {
+    position: relative; display: flex; flex-direction: column; min-height: 365px; padding: 28px 26px 25px;
+    overflow: hidden; border: 1px solid var(--line); border-radius: 20px; background: var(--white);
+  }
+  .shift-card:nth-child(2) { background: #F7F2EB; }
+  .shift-card:nth-child(3) { background: #F1F5F1; }
+  .shift-kicker { margin-bottom: 17px; color: var(--faint); font-size: 10px; font-weight: 800; letter-spacing: 0.18em; text-transform: uppercase; }
+  .shift-card h3 { max-width: 12ch; margin-bottom: 19px; font-family: var(--serif); font-size: 30px; font-weight: 500; line-height: 1.08; letter-spacing: -0.025em; }
+  .before-after { display: flex; flex-direction: column; gap: 6px; margin-bottom: 20px; }
+  .ba-line { display: flex; gap: 10px; align-items: baseline; }
+  .ba-tag {
+    width: 48px; flex: none; font-size: 9px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase;
+  }
+  .ba-line.before .ba-tag { color: var(--faint); }
+  .ba-line.after .ba-tag { color: var(--terra); }
+  .ba-line.before strong { color: var(--faint); font-size: 13px; font-weight: 500; text-decoration: line-through; text-decoration-color: rgba(167, 153, 140, 0.5); }
+  .ba-line.after strong { color: var(--ink); font-size: 14px; font-weight: 700; line-height: 1.35; }
+  .ba-arrow { margin-left: 57px; color: var(--terra); opacity: 0.65; }
+  .ba-arrow .icon { width: 15px; height: 15px; transform: rotate(90deg); }
+  .shift-card p { margin: auto 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.55; }
+
+  /* ——— Loop band ——— */
+  .loop-band { padding: 74px 72px 68px; color: #F8F1E8; background: var(--ink); }
+  .loop-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 50px; margin-bottom: 47px; }
+  .loop-head h2 { max-width: 15ch; color: #FFF8EF; }
+  .loop-head h2 em { color: #EEAC8F; }
+  .loop-head p { max-width: 25rem; margin: 0 0 4px; color: #C7B9AD; font-size: 14px; line-height: 1.6; }
+  .loop-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; border-top: 1px solid rgba(255, 248, 239, 0.16); }
+  .loop-step { position: relative; min-height: 205px; padding: 27px 20px 0 0; }
+  .loop-step + .loop-step { padding-left: 20px; border-left: 1px solid rgba(255, 248, 239, 0.16); }
+  .loop-num {
+    display: grid; place-items: center; width: 27px; height: 27px; margin-bottom: 17px; border-radius: 50%;
+    border: 1px solid rgba(255, 248, 239, 0.28); color: #F0B294; font-family: var(--mono); font-size: 11px;
+  }
+  .loop-step h3 { margin: 0 0 9px; color: #FFF8EF; font-family: var(--serif); font-size: 23px; font-weight: 500; letter-spacing: -0.02em; }
+  .loop-step p { margin: 0; color: #BBAEA2; font-size: 11.5px; line-height: 1.55; }
+  .loop-foot {
+    display: flex; align-items: center; gap: 12px; margin-top: 40px; padding-top: 21px;
+    border-top: 1px solid rgba(255, 248, 239, 0.16); color: #C7B9AD; font-size: 12px;
+  }
+  .loop-foot .icon { color: #EEAC8F; }
+  .loop-foot strong { color: #FFF8EF; font-weight: 600; }
+
+  /* ——— Phones ——— */
+  .phones-section { background: #FCF9F5; }
+  .phones {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; align-items: start;
+  }
+  .phone-wrap { display: flex; flex-direction: column; align-items: center; margin: 0; }
+  .phone {
+    width: 100%; max-width: 282px; padding: 8px; border-radius: 37px;
+    background: #201A17; box-shadow: 0 21px 38px -23px rgba(44, 36, 32, 0.62), inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  }
+  .phone-screen {
+    display: flex; flex-direction: column; min-height: 557px; padding: 16px 15px 13px; overflow: hidden;
+    border-radius: 30px; background: var(--paper); color: var(--ink); font-size: 11px; line-height: 1.4;
+  }
+  .status-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 17px; color: var(--muted); font-family: var(--mono); font-size: 8px; }
+  .status-dots { display: flex; align-items: center; gap: 3px; }
+  .status-dots i { display: block; width: 4px; height: 4px; border-radius: 50%; background: var(--ink); opacity: 0.55; }
+  .status-dots i:last-child { width: 12px; height: 5px; border-radius: 3px; opacity: 1; border: 1px solid var(--ink); }
+  .screen-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 18px; }
+  .screen-top .greet { color: var(--muted); font-size: 9px; font-weight: 600; }
+  .screen-icon { display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--line); border-radius: 50%; color: var(--muted); }
+  .screen-icon .icon { width: 13px; height: 13px; }
+  .day-label, .micro-label { color: var(--terra); font-size: 8px; font-weight: 800; letter-spacing: 0.13em; line-height: 1.4; text-transform: uppercase; }
+  .screen-title { margin: 9px 0 8px; font-family: var(--serif); font-size: 29px; font-weight: 500; line-height: 1.02; letter-spacing: -0.035em; }
+  .screen-title.small { max-width: 10ch; font-size: 27px; }
+  .meta-line { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-bottom: 17px; color: var(--muted); font-size: 8px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+  .meta-line .sep { color: var(--faint); }
+  .primary-btn {
+    display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; padding: 11px 12px;
+    border: 0; border-radius: 11px; background: var(--terra); color: #FFF9F4; font: 700 10px/1.2 var(--sans);
+  }
+  .primary-btn .icon { width: 13px; height: 13px; }
+  .primary-btn.sage { background: var(--sage-dark); }
+  .plan-strip { display: flex; justify-content: space-between; margin: 10px 2px 16px; color: var(--muted); font-size: 8px; font-weight: 600; }
+  .plan-strip span { display: inline-flex; align-items: center; gap: 4px; }
+  .plan-strip i { width: 4px; height: 4px; border-radius: 50%; background: var(--terra); }
+  .why-card { padding: 11px 11px 10px; margin-bottom: 16px; border-left: 2px solid var(--terra); border-radius: 0 9px 9px 0; background: var(--terra-soft); }
+  .why-card .micro-label { color: var(--terra-dark); font-size: 7px; }
+  .why-card p { margin: 5px 0 0; color: var(--ink-soft); font-size: 9px; line-height: 1.45; }
+  .path-label { display: flex; justify-content: space-between; margin-bottom: 8px; color: var(--faint); font-size: 7.5px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; }
+  .path-list { display: grid; gap: 9px; }
+  .path-row { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 9.5px; }
+  .path-row .mark { display: grid; place-items: center; width: 16px; height: 16px; flex: none; border: 1px solid var(--line); border-radius: 50%; color: var(--faint); }
+  .path-row .mark .icon { width: 9px; height: 9px; }
+  .path-row.done { color: var(--ink-soft); }
+  .path-row.done .mark { border-color: #BDD5C4; color: var(--sage-dark); background: var(--sage-soft); }
+  .path-row.now { color: var(--ink); font-weight: 700; }
+  .path-row.now .mark { border: 4px solid var(--terra); background: var(--paper); }
+  .screen-tabbar { display: flex; justify-content: space-around; align-items: flex-end; margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); }
+  .tab-item { display: grid; justify-items: center; gap: 3px; color: var(--faint); font-size: 7px; font-weight: 700; }
+  .tab-item .icon { width: 15px; height: 15px; }
+  .tab-item.active { color: var(--terra); }
+
+  .screen-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; color: var(--muted); font-size: 8px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+  .screen-nav .back { display: flex; align-items: center; gap: 5px; }
+  .screen-nav .icon { width: 12px; height: 12px; }
+  .screen-progress { height: 4px; margin-bottom: 21px; overflow: hidden; border-radius: 4px; background: var(--line); }
+  .screen-progress i { display: block; height: 100%; width: 28%; border-radius: 4px; background: var(--terra); }
+  .screen-progress i.three { width: 77%; }
+  .audio-card { display: flex; align-items: center; gap: 11px; padding: 12px 12px; margin: 3px 0 15px; border: 1px solid var(--line); border-radius: 14px; background: var(--white); }
+  .play { display: grid; place-items: center; width: 35px; height: 35px; flex: none; border-radius: 50%; background: var(--ink); color: #FFF8EF; }
+  .play .icon { width: 15px; height: 15px; margin-left: 2px; }
+  .wave { display: flex; flex: 1; align-items: center; gap: 2.5px; height: 28px; }
+  .wave i { display: block; width: 2px; min-height: 4px; border-radius: 2px; background: var(--terra); opacity: 0.8; }
+  .audio-time { color: var(--muted); font-family: var(--mono); font-size: 8px; }
+  .question { margin-bottom: 12px; color: var(--muted); font-size: 10px; }
+  .options { display: grid; gap: 7px; margin-bottom: 13px; }
+  .option { display: flex; align-items: center; gap: 9px; padding: 10px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--white); color: var(--ink-soft); font-size: 9.5px; }
+  .option .radio { display: grid; place-items: center; width: 15px; height: 15px; flex: none; border: 1px solid #D4C8BA; border-radius: 50%; color: transparent; }
+  .option .radio .icon { width: 9px; height: 9px; }
+  .option.correct { border-color: #B9D3C0; background: var(--sage-soft); color: var(--sage-dark); font-weight: 700; }
+  .option.correct .radio { border-color: var(--sage); background: var(--sage); }
+  .option.correct .radio .icon { color: white; }
+  .mini-feedback { display: flex; gap: 8px; padding: 10px 10px; margin-bottom: 16px; border-radius: 10px; background: var(--sage-soft); color: var(--sage-dark); font-size: 8.5px; line-height: 1.45; }
+  .mini-feedback .icon { width: 13px; height: 13px; margin-top: 1px; }
+  .mini-feedback strong { display: block; margin-bottom: 1px; font-size: 9px; }
+  .action-row { display: flex; gap: 7px; margin-top: auto; }
+  .action-row .primary-btn { margin: 0; }
+  .ghost-btn { padding: 10px 12px; border: 1px solid var(--line); border-radius: 11px; background: transparent; color: var(--ink-soft); font: 700 9px/1.2 var(--sans); white-space: nowrap; }
+
+  .speak-prompt { padding: 13px; margin: 2px 0 12px; border: 1px dashed #D6C8B9; border-radius: 13px; background: var(--white); color: var(--ink-soft); font-size: 10px; line-height: 1.45; }
+  .speak-prompt strong { display: block; margin-bottom: 4px; color: var(--ink); font-family: var(--serif); font-size: 18px; font-weight: 500; line-height: 1.12; letter-spacing: -0.02em; }
+  .speak-center { display: flex; flex-direction: column; align-items: center; margin: 4px 0 13px; }
+  .speak-orb { position: relative; display: grid; place-items: center; width: 62px; height: 62px; margin: 9px 0 7px; border: 1px solid #E8B9A4; border-radius: 50%; background: var(--terra); color: #FFF8EF; box-shadow: 0 0 0 8px rgba(196, 93, 62, 0.09), 0 0 0 16px rgba(196, 93, 62, 0.045); }
+  .speak-orb .icon { width: 24px; height: 24px; }
+  .speak-hint { color: var(--muted); font-size: 8px; }
+  .heard-card { padding: 10px 11px; margin-bottom: 10px; border-radius: 11px; background: var(--sand); }
+  .heard-card .micro-label { color: var(--faint); font-size: 7px; }
+  .heard-card p { margin: 4px 0 0; font-family: var(--serif); font-size: 15px; font-style: italic; line-height: 1.3; }
+  .feedback-list { display: grid; gap: 6px; margin-bottom: 11px; }
+  .fb-row { display: flex; gap: 7px; align-items: flex-start; color: var(--muted); font-size: 8.5px; line-height: 1.45; }
+  .fb-row .icon { width: 12px; height: 12px; margin-top: 1px; }
+  .fb-row.good .icon { color: var(--sage-dark); }
+  .fb-row.tweak .icon { color: var(--gold); }
+  .fb-row strong { color: var(--ink-soft); font-weight: 700; }
+
+  .complete-screen { align-items: flex-start; }
+  .complete-mark { display: grid; place-items: center; width: 48px; height: 48px; margin: 22px 0 18px; border: 1px solid #BBD4C3; border-radius: 50%; background: var(--sage-soft); color: var(--sage-dark); box-shadow: 0 0 0 8px rgba(91, 138, 114, 0.07); }
+  .complete-mark .icon { width: 23px; height: 23px; }
+  .complete-screen .screen-title { max-width: 17ch; margin: 6px 0 17px; font-size: 26px; }
+  .proof-list { display: grid; gap: 10px; margin: 0 0 16px; padding: 0; list-style: none; }
+  .proof-list li { display: flex; gap: 8px; align-items: flex-start; color: var(--ink-soft); font-size: 9px; line-height: 1.4; }
+  .proof-list .icon { width: 13px; height: 13px; flex: none; margin-top: 1px; color: var(--sage-dark); }
+  .next-card { width: 100%; padding: 12px 12px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--white); }
+  .next-card .micro-label { color: var(--gold); font-size: 7px; }
+  .next-card strong { display: block; margin: 4px 0 3px; font-family: var(--serif); font-size: 17px; font-weight: 500; line-height: 1.15; letter-spacing: -0.02em; }
+  .next-card span { color: var(--muted); font-size: 8.5px; }
+
+  .phone-caption { width: 100%; max-width: 282px; padding: 17px 3px 0; }
+  .caption-label { display: block; margin-bottom: 5px; color: var(--terra); font-size: 9px; font-weight: 800; letter-spacing: 0.15em; text-transform: uppercase; }
+  .phone-caption strong { display: block; margin-bottom: 5px; font-family: var(--serif); font-size: 20px; font-weight: 500; line-height: 1.15; letter-spacing: -0.02em; }
+  .phone-caption span:last-child { display: block; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+
+  /* ——— Proof dashboard ——— */
+  .proof-section { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 60px; align-items: center; background: #F6F0E8; }
+  .proof-copy h2 { margin-bottom: 21px; }
+  .proof-copy > p { max-width: 31rem; margin-bottom: 19px; color: var(--muted); font-size: 15px; line-height: 1.65; }
+  .principle-list { display: grid; gap: 11px; margin: 25px 0 0; padding: 0; list-style: none; }
+  .principle-list li { display: flex; gap: 10px; align-items: flex-start; color: var(--ink-soft); font-size: 13px; line-height: 1.5; }
+  .principle-list .tick { display: grid; place-items: center; width: 19px; height: 19px; flex: none; border-radius: 50%; background: var(--terra); color: white; }
+  .principle-list .tick .icon { width: 11px; height: 11px; }
+  .can-do-card { overflow: hidden; border: 1px solid #E4D8CA; border-radius: 22px; background: var(--white); box-shadow: 0 22px 46px -34px rgba(44, 36, 32, 0.45); }
+  .can-do-head { padding: 24px 27px 22px; color: #FFF8EF; background: var(--ink); }
+  .can-do-head .eyebrow { margin-bottom: 11px; color: #E4BBA7; font-size: 9px; }
+  .can-do-head h3 { margin: 0 0 5px; font-family: var(--serif); font-size: 30px; font-weight: 500; letter-spacing: -0.025em; }
+  .can-do-head p { margin: 0; color: #C5B6A9; font-size: 11px; }
+  .can-do-body { padding: 12px 27px 22px; }
+  .ability { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 11px; align-items: start; padding: 17px 0; border-bottom: 1px solid var(--line); }
+  .ability:last-of-type { border-bottom: 0; }
+  .ability-mark { display: grid; place-items: center; width: 18px; height: 18px; margin-top: 2px; border: 1px solid var(--line); border-radius: 50%; color: var(--faint); }
+  .ability-mark .icon { width: 10px; height: 10px; }
+  .ability.done .ability-mark { border-color: #B5D0BE; background: var(--sage-soft); color: var(--sage-dark); }
+  .ability.now .ability-mark { border: 5px solid var(--terra); background: var(--white); }
+  .ability h4 { margin: 0 0 3px; color: var(--ink); font-family: var(--sans); font-size: 13px; font-weight: 700; }
+  .ability p { margin: 0; color: var(--muted); font-size: 10.5px; line-height: 1.45; }
+  .ability.quiet h4 { color: var(--muted); font-weight: 600; }
+  .ability.quiet .ability-mark { border-style: dashed; }
+  .ability-badge { display: inline-flex; align-items: center; margin-top: 1px; padding: 4px 8px; border-radius: 999px; font-size: 8px; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; white-space: nowrap; }
+  .badge-independent { color: var(--sage-dark); background: var(--sage-soft); }
+  .badge-nudge { color: var(--gold); background: var(--gold-soft); }
+  .badge-next { color: var(--faint); background: var(--sand); }
+  .can-do-foot { display: flex; justify-content: space-between; gap: 16px; padding: 15px 27px; border-top: 1px solid var(--line); background: #FCF9F5; }
+  .can-do-stat strong { display: block; color: var(--ink); font-family: var(--serif); font-size: 25px; font-weight: 500; line-height: 1.1; letter-spacing: -0.02em; }
+  .can-do-stat span { display: block; margin-top: 3px; color: var(--muted); font-size: 9px; line-height: 1.35; }
+  .illustrative { margin: 12px 2px 0; color: var(--faint); font-size: 10px; }
+  .non-goal { display: flex; gap: 10px; align-items: flex-start; max-width: 31rem; padding: 14px 16px; margin-top: 25px; border: 1px solid #E2D3C5; border-radius: 13px; background: rgba(255, 253, 249, 0.65); color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+  .non-goal .icon { color: var(--terra); width: 16px; height: 16px; margin-top: 1px; }
+  .non-goal strong { color: var(--ink-soft); }
+
+  /* ——— Build order ——— */
+  .build-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+  .build-card { display: flex; flex-direction: column; min-height: 300px; padding: 25px 22px 23px; border: 1px solid var(--line); border-radius: 18px; background: var(--white); }
+  .build-card.first { border-color: #E8BFAE; background: #FBF0EA; }
+  .build-top { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; margin-bottom: 30px; }
+  .build-num { color: var(--terra); font-family: var(--mono); font-size: 11px; }
+  .build-when { padding: 4px 7px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 8px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+  .build-card.first .build-when { border-color: #E8BFAE; color: var(--terra-dark); }
+  .build-card h3 { margin-bottom: 11px; font-family: var(--serif); font-size: 25px; font-weight: 500; line-height: 1.07; letter-spacing: -0.025em; }
+  .build-card p { margin: 0 0 16px; color: var(--muted); font-size: 11.5px; line-height: 1.55; }
+  .build-card ul { display: grid; gap: 6px; margin: auto 0 0; padding: 0; list-style: none; color: var(--ink-soft); font-size: 10.5px; line-height: 1.4; }
+  .build-card li { display: flex; gap: 6px; align-items: flex-start; }
+  .build-card li::before { content: ""; width: 4px; height: 4px; flex: none; margin-top: 6px; border-radius: 50%; background: var(--terra); }
+  .keep-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-top: 29px; padding-top: 22px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  .keep-strip strong { color: var(--ink-soft); font-weight: 700; }
+  .keep-strip span { display: inline-flex; align-items: center; gap: 6px; }
+  .keep-strip .icon { width: 14px; height: 14px; color: var(--sage-dark); }
+
+  /* ——— Closing ——— */
+  .closing { padding: 76px 72px 68px; color: #FFF8EF; background: var(--ink); }
+  .closing .eyebrow { color: #E4BBA7; }
+  .closing blockquote { max-width: 22ch; margin: 0 0 33px; font-family: var(--serif); font-size: clamp(39px, 5vw, 68px); font-weight: 500; line-height: 1.02; letter-spacing: -0.035em; }
+  .closing blockquote em { color: #EEAC8F; font-style: italic; }
+  .closing-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 22px; align-items: flex-end; padding-top: 24px; border-top: 1px solid rgba(255, 248, 239, 0.16); }
+  .closing-foot p { max-width: 38rem; margin: 0; color: #B9ABA0; font-size: 12px; line-height: 1.6; }
+  .closing-meta { color: #8E8177; font-family: var(--mono); font-size: 9px; line-height: 1.8; text-align: right; }
+
+  .nowrap { white-space: nowrap; }
+
+  @media (max-width: 1120px) {
+    .hero { grid-template-columns: 1fr; gap: 35px; padding: 56px 48px 48px; }
+    .hero h1 { max-width: 12ch; }
+    .hero-art { max-width: 450px; }
+    .section, .loop-band, .closing { padding-left: 48px; padding-right: 48px; }
+    .section-rule { margin-left: 48px; margin-right: 48px; }
+    .phones { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 40px; }
+    .phone { max-width: 300px; }
+    .phone-caption { max-width: 300px; }
+    .proof-section { gap: 36px; }
+    .build-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .build-card { min-height: 265px; }
+  }
+  @media (max-width: 840px) {
+    .page { width: calc(100% - 24px); margin: 12px auto; border-radius: 22px; }
+    .hero, .section, .loop-band, .closing { padding-left: 28px; padding-right: 28px; }
+    .hero { padding-top: 43px; }
+    .section-rule { margin-left: 28px; margin-right: 28px; }
+    .definitions { grid-template-columns: 1fr; }
+    .definition + .definition { border-left: 0; border-top: 1px solid var(--line); }
+    .section-head, .loop-head { flex-direction: column; align-items: flex-start; gap: 16px; }
+    .shift-grid { grid-template-columns: 1fr; }
+    .shift-card { min-height: 0; }
+    .loop-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .loop-step { padding-bottom: 25px; }
+    .loop-step:nth-child(odd) { padding-left: 0; border-left: 0; }
+    .loop-step:nth-child(even) { padding-left: 19px; }
+    .proof-section { grid-template-columns: 1fr; }
+    .closing-foot { align-items: flex-start; }
+    .closing-meta { text-align: left; }
+  }
+  @media (max-width: 560px) {
+    .phones { grid-template-columns: 1fr; }
+    .phone, .phone-caption { max-width: 300px; }
+    .phone-caption { margin: 0 auto; }
+    .build-grid { grid-template-columns: 1fr; }
+    .ability { grid-template-columns: 20px minmax(0, 1fr); }
+    .ability-badge { grid-column: 2; justify-self: start; margin-top: 3px; }
+    .can-do-foot { flex-wrap: wrap; }
+    .hero h1 { font-size: 58px; }
+  }
+  @media print {
+    body { background: white; }
+    .page { width: 100%; margin: 0; border-radius: 0; box-shadow: none; }
+    .section, .loop-band, .closing, .hero { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.3 4.3L19 7"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5l11 6.5-11 6.5z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3M8.5 21h7"/></symbol>
+    <symbol id="i-headphones" viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0116 0v2"/><rect x="3" y="13" width="4" height="7" rx="1.5"/><rect x="17" y="13" width="4" height="7" rx="1.5"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 11.5L12 4l8.5 7.5M6 10v9h12v-9M10 19v-5h4v5"/></symbol>
+    <symbol id="i-path" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8 17c6.5 0 2.5-10 8-10"/></symbol>
+    <symbol id="i-library" viewBox="0 0 24 24"><path d="M4 5h5v14H4zM10 5h5v14h-5zM16 6l4-1 3 13-4 1z"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.2"/></symbol>
+  </defs>
+</svg>
+
+<main class="page">
+
+  <!-- ——— HERO ——— -->
+  <header class="hero">
+    <div class="hero-copy">
+      <div class="eyebrow"><span class="spark"></span> Product concept · FlashC / Linguivity</div>
+      <h1>From flashcards<br>to <em>fluency.</em></h1>
+      <p class="lede">Linguivity already helps people remember cards. The next version should help them <strong>do things in a language</strong> — and show them proof that they can.</p>
+      <div class="hero-pills">
+        <span class="pill"><span class="tiny-dot"></span>One useful goal</span>
+        <span class="pill"><span class="tiny-dot"></span>Ten focused minutes</span>
+        <span class="pill"><span class="tiny-dot"></span>Evidence, not vanity metrics</span>
+      </div>
+    </div>
+
+    <div class="hero-art" aria-label="Illustrative example of a can-do proof">
+      <div class="proof-card">
+        <div class="proof-top">
+          <span class="proof-label">Today’s proof</span>
+          <span class="proof-seal"><svg class="icon"><use href="#i-check"/></svg></span>
+        </div>
+        <h3>“I can order a coffee — even when the server asks a follow-up.”</h3>
+        <ul class="proof-lines">
+          <li><svg class="icon"><use href="#i-check"/></svg><span>Understood “¿Para llevar?” without seeing the words</span></li>
+          <li><svg class="icon"><use href="#i-check"/></svg><span>Made a polite request in a new situation, unaided</span></li>
+          <li><svg class="icon"><use href="#i-check"/></svg><span>Handled an unexpected follow-up on your own</span></li>
+        </ul>
+        <div class="proof-foot"><span>Travel Spanish · Café basics</span><span>20 Dec 2026</span></div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ——— DEFINITIONS ——— -->
+  <section class="definitions" aria-label="What fast, useful, real progress means">
+    <div class="definition">
+      <h3><span>01</span> Fast</h3>
+      <p>You can use something real in the first five minutes — and every later minute is spent where it changes you most.</p>
+    </div>
+    <div class="definition">
+      <h3><span>02</span> Useful</h3>
+      <p>Practice is organised around things you actually want to do, not around the cards that happen to be in your library.</p>
+    </div>
+    <div class="definition">
+      <h3><span>03</span> Actually improving</h3>
+      <p>Progress is demonstrated later, in a new situation, without hints. A feeling of familiarity is not enough.</p>
+    </div>
+  </section>
+
+  <!-- ——— THE SHIFT ——— -->
+  <section class="section" id="shift">
+    <div class="section-head">
+      <div>
+        <div class="eyebrow"><span class="spark"></span> 01 · The shift</div>
+        <h2>Three changes move the needle.</h2>
+      </div>
+      <p>The current app is a strong memory tool. To become a language coach, it has to change what sits at the centre of each screen.</p>
+    </div>
+
+    <div class="shift-grid">
+      <article class="shift-card">
+        <div class="shift-kicker">Home</div>
+        <h3>The queue becomes a coach.</h3>
+        <div class="before-after">
+          <div class="ba-line before"><span class="ba-tag">Before</span><strong>“23 cards due.”</strong></div>
+          <div class="ba-arrow"><svg class="icon"><use href="#i-arrow"/></svg></div>
+          <div class="ba-line after"><span class="ba-tag">After</span><strong>“Your next 10 minutes: order at a café.”</strong></div>
+        </div>
+        <p>A due count is a workload. The home screen should answer the only question that matters: <em>what will move me furthest right now, given my goal, my time, and what I remember?</em></p>
+      </article>
+
+      <article class="shift-card">
+        <div class="shift-kicker">Practice</div>
+        <h3>Recall becomes use.</h3>
+        <div class="before-after">
+          <div class="ba-line before"><span class="ba-tag">Before</span><strong>Flip. Self-rate. Repeat.</strong></div>
+          <div class="ba-arrow"><svg class="icon"><use href="#i-arrow"/></svg></div>
+          <div class="ba-line after"><span class="ba-tag">After</span><strong>Understand → try → get one useful fix → try again.</strong></div>
+        </div>
+        <p>Recognition is the doorway, not the destination. Sessions must require listening, recall, and production — then respond to the specific gap they reveal.</p>
+      </article>
+
+      <article class="shift-card">
+        <div class="shift-kicker">Progress</div>
+        <h3>Activity becomes capability.</h3>
+        <div class="before-after">
+          <div class="ba-line before"><span class="ba-tag">Before</span><strong>Streak ×3 · cards reviewed · avg. ease</strong></div>
+          <div class="ba-arrow"><svg class="icon"><use href="#i-arrow"/></svg></div>
+          <div class="ba-line after"><span class="ba-tag">After</span><strong>“You can handle a café order. Next: ask for the bill.”</strong></div>
+        </div>
+        <p>Activity metrics are easy to grow without learning anything. Mastery should be earned through delayed, unprompted performance in an unfamiliar situation.</p>
+      </article>
+    </div>
+  </section>
+
+  <!-- ——— THE LOOP ——— -->
+  <section class="loop-band" id="loop">
+    <div class="loop-head">
+      <div>
+        <div class="eyebrow on-dark"><span class="spark"></span> 02 · The engine</div>
+        <h2>One loop, repeated until it’s <em>yours.</em></h2>
+      </div>
+      <p>Each session should complete the circuit from meaning to use to proof. Spaced retrieval and interleaving run underneath every step.</p>
+    </div>
+
+    <div class="loop-grid">
+      <div class="loop-step">
+        <div class="loop-num">1</div>
+        <h3>Aim</h3>
+        <p>Pick one real thing the learner wants to do. Start from what they can already do — not from an empty deck.</p>
+      </div>
+      <div class="loop-step">
+        <div class="loop-num">2</div>
+        <h3>Encounter</h3>
+        <p>Meet the language in a short, level-appropriate moment of meaning: a tiny dialogue, an audio clip, a sign.</p>
+      </div>
+      <div class="loop-step">
+        <div class="loop-num">3</div>
+        <h3>Notice</h3>
+        <p>Pull out one or two high-value words or chunks. Connect their sound, form, and purpose.</p>
+      </div>
+      <div class="loop-step">
+        <div class="loop-num">4</div>
+        <h3>Use</h3>
+        <p>Respond to the situation by speaking or writing. No recognition shortcut, no hiding behind a flip.</p>
+      </div>
+      <div class="loop-step">
+        <div class="loop-num">5</div>
+        <h3>Refine</h3>
+        <p>Give one precise correction, then let them try again. Help only as much as the next attempt needs.</p>
+      </div>
+      <div class="loop-step">
+        <div class="loop-num">6</div>
+        <h3>Return &amp; prove</h3>
+        <p>Meet the same capability later in a different context. Success here — without help — is what maintains mastery.</p>
+      </div>
+    </div>
+
+    <div class="loop-foot">
+      <svg class="icon"><use href="#i-spark"/></svg>
+      <span><strong>Memory is the substrate, not the finish line.</strong> The existing spaced-repetition engine keeps knowledge alive between meaningful uses.</span>
+    </div>
+  </section>
+
+  <!-- ——— THE EXPERIENCE ——— -->
+  <section class="section phones-section" id="experience">
+    <div class="section-head">
+      <div>
+        <div class="eyebrow"><span class="spark"></span> 03 · The experience</div>
+        <h2>Ten minutes that feel like progress.</h2>
+      </div>
+      <p>A learner opens Linguivity with ten minutes and a real goal. Here is one session — from the coach’s plan to proof they can do something new.</p>
+    </div>
+
+    <div class="phones">
+
+      <!-- Phone 1: Today -->
+      <figure class="phone-wrap">
+        <div class="phone">
+          <div class="phone-screen">
+            <div class="status-row"><span>9:41</span><span class="status-dots"><i></i><i></i><i></i></span></div>
+            <div class="screen-top">
+              <span class="greet">Buenos días, Maya</span>
+              <span class="screen-icon"><svg class="icon"><use href="#i-clock"/></svg></span>
+            </div>
+            <div class="day-label">Your next 10 minutes</div>
+            <h3 class="screen-title">Order at a café</h3>
+            <div class="meta-line"><span>Travel Spanish</span><span class="sep">·</span><span>A1</span><span class="sep">·</span><span>10 min</span></div>
+            <button class="primary-btn" type="button">Start plan <svg class="icon"><use href="#i-arrow"/></svg></button>
+            <div class="plan-strip"><span><i></i>Hear · 2m</span><span><i></i>Use · 5m</span><span><i></i>Prove · 3m</span></div>
+            <div class="why-card">
+              <div class="micro-label">Why this now</div>
+              <p>You’re two steps into Café basics. “Para llevar” is due, and listening is your weakest edge.</p>
+            </div>
+            <div class="path-label"><span>Café basics</span><span>2 / 4</span></div>
+            <div class="path-list">
+              <div class="path-row done"><span class="mark"><svg class="icon"><use href="#i-check"/></svg></span><span>Greet &amp; order</span></div>
+              <div class="path-row now"><span class="mark"></span><span>Order at a café</span></div>
+              <div class="path-row"><span class="mark"></span><span>Ask for the bill</span></div>
+            </div>
+            <div class="screen-tabbar">
+              <div class="tab-item active"><svg class="icon"><use href="#i-home"/></svg><span>Today</span></div>
+              <div class="tab-item"><svg class="icon"><use href="#i-path"/></svg><span>Path</span></div>
+              <div class="tab-item"><svg class="icon"><use href="#i-library"/></svg><span>Library</span></div>
+            </div>
+          </div>
+        </div>
+        <figcaption class="phone-caption">
+          <span class="caption-label">Today</span>
+          <strong>A coach picks the next move.</strong>
+          <span>Goal, available time, and memory decide the plan. The learner can always see why — and choose something else.</span>
+        </figcaption>
+      </figure>
+
+      <!-- Phone 2: Listen -->
+      <figure class="phone-wrap">
+        <div class="phone">
+          <div class="phone-screen">
+            <div class="status-row"><span>9:43</span><span class="status-dots"><i></i><i></i><i></i></span></div>
+            <div class="screen-nav">
+              <span class="back"><svg class="icon"><use href="#i-back"/></svg>Listen</span>
+              <span>1 / 4</span>
+            </div>
+            <div class="screen-progress"><i></i></div>
+            <div class="micro-label">Café · Listening</div>
+            <h3 class="screen-title small">What does she ask?</h3>
+            <div class="audio-card">
+              <span class="play"><svg class="icon"><use href="#i-play"/></svg></span>
+              <span class="wave" aria-hidden="true">
+                <i style="height:7px"></i><i style="height:15px"></i><i style="height:23px"></i><i style="height:11px"></i><i style="height:19px"></i><i style="height:27px"></i><i style="height:16px"></i><i style="height:9px"></i><i style="height:21px"></i><i style="height:12px"></i><i style="height:25px"></i><i style="height:17px"></i><i style="height:8px"></i><i style="height:20px"></i><i style="height:14px"></i><i style="height:6px"></i>
+              </span>
+              <span class="audio-time">0:03</span>
+            </div>
+            <div class="question">Tap to play. You can replay it as often as you need.</div>
+            <div class="options">
+              <div class="option"><span class="radio"><svg class="icon"><use href="#i-check"/></svg></span><span>How many coffees she should bring</span></div>
+              <div class="option correct"><span class="radio"><svg class="icon"><use href="#i-check"/></svg></span><span>Whether it’s for here or to go</span></div>
+            </div>
+            <div class="mini-feedback">
+              <svg class="icon"><use href="#i-check"/></svg>
+              <span><strong>You caught the follow-up.</strong>Play once more and listen for the way “para llevar” links together.</span>
+            </div>
+            <div class="action-row">
+              <button class="primary-btn sage" type="button">Now say it <svg class="icon"><use href="#i-arrow"/></svg></button>
+            </div>
+          </div>
+        </div>
+        <figcaption class="phone-caption">
+          <span class="caption-label">Listen</span>
+          <strong>Comprehension comes before production.</strong>
+          <span>Short audio at the right level, with replay and support. Questions test meaning, not memorised card wording.</span>
+        </figcaption>
+      </figure>
+
+      <!-- Phone 3: Speak -->
+      <figure class="phone-wrap">
+        <div class="phone">
+          <div class="phone-screen">
+            <div class="status-row"><span>9:46</span><span class="status-dots"><i></i><i></i><i></i></span></div>
+            <div class="screen-nav">
+              <span class="back"><svg class="icon"><use href="#i-back"/></svg>Speak</span>
+              <span>3 / 4</span>
+            </div>
+            <div class="screen-progress"><i class="three"></i></div>
+            <div class="micro-label">Café · Speaking</div>
+            <h3 class="screen-title small">Order a coffee with milk.</h3>
+            <div class="speak-prompt">
+              <strong>You’re at the counter. Be polite.</strong>
+              The server is waiting. Say it in Spanish — no multiple choice.
+            </div>
+            <div class="speak-center">
+              <div class="speak-orb"><svg class="icon"><use href="#i-mic"/></svg></div>
+              <div class="speak-hint">Hold to speak · release when done</div>
+            </div>
+            <div class="heard-card">
+              <div class="micro-label">We heard</div>
+              <p>“Quisiera un café con leche, por favor.”</p>
+            </div>
+            <div class="feedback-list">
+              <div class="fb-row good"><svg class="icon"><use href="#i-check"/></svg><span><strong>Clear and polite.</strong> The whole request came through.</span></div>
+              <div class="fb-row tweak"><svg class="icon"><use href="#i-info"/></svg><span><strong>One tweak:</strong> ca-FÉ — put the stress on the last syllable.</span></div>
+            </div>
+            <div class="action-row">
+              <button class="ghost-btn" type="button">Try again</button>
+              <button class="primary-btn" type="button">Continue <svg class="icon"><use href="#i-arrow"/></svg></button>
+            </div>
+          </div>
+        </div>
+        <figcaption class="phone-caption">
+          <span class="caption-label">Say it</span>
+          <strong>Production reveals the real gaps.</strong>
+          <span>A real situation, one precise correction, and another attempt. Help fades as the learner becomes independent.</span>
+        </figcaption>
+      </figure>
+
+      <!-- Phone 4: Proof -->
+      <figure class="phone-wrap">
+        <div class="phone">
+          <div class="phone-screen complete-screen">
+            <div class="status-row"><span>9:52</span><span class="status-dots"><i></i><i></i><i></i></span></div>
+            <div class="complete-mark"><svg class="icon"><use href="#i-check"/></svg></div>
+            <div class="micro-label">Session complete · 10 min</div>
+            <h3 class="screen-title">You can now order a coffee — even when there’s a follow-up.</h3>
+            <ul class="proof-list">
+              <li><svg class="icon"><use href="#i-check"/></svg><span>Understood “¿Para llevar?” without seeing the words</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span>Made a polite request unaided</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span>Handled an unexpected follow-up on your own</span></li>
+            </ul>
+            <div class="next-card">
+              <div class="micro-label">What’s next</div>
+              <strong>Ask for the bill</strong>
+              <span>First return: in 3 days, in a new café roleplay.</span>
+            </div>
+            <div class="action-row">
+              <button class="primary-btn sage" type="button">See my can-do path <svg class="icon"><use href="#i-arrow"/></svg></button>
+            </div>
+          </div>
+        </div>
+        <figcaption class="phone-caption">
+          <span class="caption-label">Prove</span>
+          <strong>End with capability, not a count.</strong>
+          <span>The session closes by naming what the learner can now do, what still needs support, and when they’ll prove it again.</span>
+        </figcaption>
+      </figure>
+
+    </div>
+  </section>
+
+  <!-- ——— THE PROOF ——— -->
+  <section class="section proof-section" id="proof">
+    <div class="proof-copy">
+      <div class="eyebrow"><span class="spark"></span> 04 · The proof</div>
+      <h2>Show what they can do, not what they clicked.</h2>
+      <p>Activity metrics are easy to grow and do not prove learning. A can-do moves from “practising” to “independent” only when the learner completes a new task without hints — and to “maintained” only when they succeed again after a delay.</p>
+      <ul class="principle-list">
+        <li><span class="tick"><svg class="icon"><use href="#i-check"/></svg></span><span><strong>Recognition and production are tracked separately.</strong> Recognising “la cuenta” is not the same as asking for it at the table.</span></li>
+        <li><span class="tick"><svg class="icon"><use href="#i-check"/></svg></span><span><strong>Transfer is the test.</strong> Mastery requires a different situation, wording, voice, or surprise — not a repeat of the same card.</span></li>
+        <li><span class="tick"><svg class="icon"><use href="#i-check"/></svg></span><span><strong>Every claim has a receipt.</strong> “Independent” links to the moment it was shown; the learner can always see and contest the evidence.</span></li>
+      </ul>
+      <div class="non-goal">
+        <svg class="icon"><use href="#i-info"/></svg>
+        <span><strong>Cards reviewed, minutes in app, streak length, and ease factor are diagnostics — never the goal.</strong> Keep them for the learning team. Give the learner meaning.</span>
+      </div>
+    </div>
+
+    <div>
+      <div class="can-do-card" aria-label="Illustrative learner can-do profile">
+        <div class="can-do-head">
+          <div class="eyebrow on-dark"><span class="spark"></span> Travel Spanish · Can-do path</div>
+          <h3>Café basics</h3>
+          <p>What Maya can do now — backed by evidence from real attempts.</p>
+        </div>
+        <div class="can-do-body">
+          <div class="ability done">
+            <span class="ability-mark"><svg class="icon"><use href="#i-check"/></svg></span>
+            <div>
+              <h4>Greet &amp; order</h4>
+              <p>Independent in a roleplay · 18 Dec · no hints</p>
+            </div>
+            <span class="ability-badge badge-independent">Independent</span>
+          </div>
+          <div class="ability done">
+            <span class="ability-mark"><svg class="icon"><use href="#i-check"/></svg></span>
+            <div>
+              <h4>Order at a café</h4>
+              <p>Ordered a coffee and handled the follow-up “¿Para llevar?” · 20 Dec · no hints</p>
+            </div>
+            <span class="ability-badge badge-independent">Independent</span>
+          </div>
+          <div class="ability quiet">
+            <span class="ability-mark"></span>
+            <div>
+              <h4>Ask for the bill</h4>
+              <p>Recognised “la cuenta”; hasn’t produced it yet</p>
+            </div>
+            <span class="ability-badge badge-nudge">Growing</span>
+          </div>
+          <div class="ability quiet">
+            <span class="ability-mark"></span>
+            <div>
+              <h4>Change or fix an order</h4>
+              <p>Next milestone after “Ask for the bill”</p>
+            </div>
+            <span class="ability-badge badge-next">Next</span>
+          </div>
+        </div>
+        <div class="can-do-foot">
+          <div class="can-do-stat"><strong>86%</strong><span>recalled 7+ days later,<br>in a changed context</span></div>
+          <div class="can-do-stat"><strong>7</strong><span>unaided wins in<br>new situations</span></div>
+          <div class="can-do-stat"><strong>3 days</strong><span>until the next<br>transfer check</span></div>
+        </div>
+      </div>
+      <p class="illustrative">Illustrative learner profile. The real version would show confidence and the evidence behind every estimate.</p>
+    </div>
+  </section>
+
+  <!-- ——— BUILD ORDER ——— -->
+  <section class="section" id="build">
+    <div class="section-head">
+      <div>
+        <div class="eyebrow"><span class="spark"></span> 05 · The build order</div>
+        <h2>Earn the right to be adaptive.</h2>
+      </div>
+      <p>Do not start with an AI tutor or a new streak. Start by making the evidence trustworthy, then ship one complete learning loop before widening the surface.</p>
+    </div>
+
+    <div class="build-grid">
+      <article class="build-card first">
+        <div class="build-top"><span class="build-num">01</span><span class="build-when">Foundation</span></div>
+        <h3>Make the engine true.</h3>
+        <p>An adaptive coach cannot learn from counters that overwrite history. Make every claim about memory and progress accurate first.</p>
+        <ul>
+          <li>Log every attempt and response</li>
+          <li>Show real next intervals</li>
+          <li>Pace new cards against workload</li>
+          <li>Fix Again / Hard semantics</li>
+        </ul>
+      </article>
+
+      <article class="build-card">
+        <div class="build-top"><span class="build-num">02</span><span class="build-when">MVP</span></div>
+        <h3>Ship a 10-minute loop.</h3>
+        <p>Pick one language and two or three real goals. Make a new learner usefully competent in their first session.</p>
+        <ul>
+          <li>Goal and time onboarding</li>
+          <li>A “Today” plan and mixed player</li>
+          <li>Listen, type or build, say it</li>
+          <li>A meaningful session proof</li>
+        </ul>
+      </article>
+
+      <article class="build-card">
+        <div class="build-top"><span class="build-num">03</span><span class="build-when">Moat</span></div>
+        <h3>Build the capability model.</h3>
+        <p>Separate what the learner recognises from what they can produce, and let the plan choose the highest-leverage next activity.</p>
+        <ul>
+          <li>Skills tracked per capability</li>
+          <li>Can-do path and evidence ledger</li>
+          <li>Adaptive session planner</li>
+          <li>Weekly coaching report</li>
+        </ul>
+      </article>
+
+      <article class="build-card">
+        <div class="build-top"><span class="build-num">04</span><span class="build-when">Scale</span></div>
+        <h3>Take it into the world.</h3>
+        <p>Once the loop is proven, widen the distance between practice and life. Let learners bring their own reasons and content.</p>
+        <ul>
+          <li>Scenario roleplay and voice feedback</li>
+          <li>Lessons from owned articles and video</li>
+          <li>More languages and goal packs</li>
+          <li>Sync, sharing, tutor hand-off</li>
+        </ul>
+      </article>
+    </div>
+
+    <div class="keep-strip">
+      <strong>Keep and reframe:</strong>
+      <span><svg class="icon"><use href="#i-check"/></svg>Decks, templates &amp; import/export</span>
+      <span><svg class="icon"><use href="#i-check"/></svg>Local-first library</span>
+      <span><svg class="icon"><use href="#i-check"/></svg>Spaced repetition</span>
+      <span><svg class="icon"><use href="#i-check"/></svg>Daily words, as targeted “stretch” items</span>
+    </div>
+  </section>
+
+  <!-- ——— CLOSING ——— -->
+  <section class="closing">
+    <div class="eyebrow"><span class="spark"></span> The bet</div>
+    <blockquote>Make the smallest unit of progress something a learner can <em>do in the real world.</em></blockquote>
+    <div class="closing-foot">
+      <p>Everything else — scheduling, AI, streaks, statistics — earns its place by making that progress faster or more trustworthy. The card was never the point. The person using the language is.</p>
+      <div class="closing-meta">FlashC / Linguivity · Product concept · Dec 2026<br>Concept mockups use illustrative learner data.<br>Not a description of shipped features.</div>
+    </div>
+  </section>
+
+</main>
+</body>
+</html>

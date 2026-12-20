@@ -1,5 +1,5 @@
 import * as FileSystem from 'expo-file-system/legacy';
-import { getReverseMode, setReverseMode, clearSettingsCache, getAiEnabled, setAiEnabled, getApiKey, setApiKey, getAppLanguage, setAppLanguage, getDailyLanguage, setDailyLanguage, getDailyWordsData, setDailyWordsData, clearDailyWords, getNotificationsEnabled, setNotificationsEnabled, getNotificationHour, setNotificationHour, getNotificationMinute, setNotificationMinute, getDailyTemplateId, setDailyTemplateId } from '../settings';
+import { getReverseMode, setReverseMode, clearSettingsCache, getAiEnabled, setAiEnabled, getApiKey, setApiKey, getAppLanguage, setAppLanguage, getDailyLanguage, setDailyLanguage, getDailyWordsData, setDailyWordsData, clearDailyWords, getNotificationsEnabled, setNotificationsEnabled, getNotificationHour, setNotificationHour, getNotificationMinute, setNotificationMinute, getDailyTemplateId, setDailyTemplateId, getDailyNewCardLimit, setDailyNewCardLimit } from '../settings';
 import { DailyWord } from '../../models/types';
 
 jest.mock('expo-file-system/legacy', () => ({
@@ -42,7 +42,7 @@ describe('settings', () => {
       await setReverseMode(true);
       expect(mockedFs.writeAsStringAsync).toHaveBeenCalledWith(
         '/mock/documents/settings.json',
-        JSON.stringify({ reverseMode: true, aiEnabled: false, apiKey: '', appLanguage: 'en', themeMode: 'system', dailyLanguage: '', dailyWordsDate: '', dailyWords: [], notificationsEnabled: false, notificationHour: 9, notificationMinute: 0, dailyTemplateId: null })
+        JSON.stringify({ reverseMode: true, aiEnabled: false, apiKey: '', appLanguage: 'en', themeMode: 'system', dailyLanguage: '', dailyWordsDate: '', dailyWords: [], notificationsEnabled: false, notificationHour: 9, notificationMinute: 0, dailyTemplateId: null, dailyNewCardLimit: 10 })
       );
     });
 
@@ -51,7 +51,7 @@ describe('settings', () => {
       await setReverseMode(false);
       expect(mockedFs.writeAsStringAsync).toHaveBeenCalledWith(
         '/mock/documents/settings.json',
-        JSON.stringify({ reverseMode: false, aiEnabled: false, apiKey: '', appLanguage: 'en', themeMode: 'system', dailyLanguage: '', dailyWordsDate: '', dailyWords: [], notificationsEnabled: false, notificationHour: 9, notificationMinute: 0, dailyTemplateId: null })
+        JSON.stringify({ reverseMode: false, aiEnabled: false, apiKey: '', appLanguage: 'en', themeMode: 'system', dailyLanguage: '', dailyWordsDate: '', dailyWords: [], notificationsEnabled: false, notificationHour: 9, notificationMinute: 0, dailyTemplateId: null, dailyNewCardLimit: 10 })
       );
     });
 
@@ -62,7 +62,7 @@ describe('settings', () => {
       await setReverseMode(false);
       expect(mockedFs.writeAsStringAsync).toHaveBeenCalledWith(
         '/mock/documents/settings.json',
-        JSON.stringify({ reverseMode: false, aiEnabled: false, apiKey: '', appLanguage: 'en', themeMode: 'system', dailyLanguage: '', dailyWordsDate: '', dailyWords: [], notificationsEnabled: false, notificationHour: 9, notificationMinute: 0, dailyTemplateId: null, futureSetting: 'keep' })
+        JSON.stringify({ reverseMode: false, aiEnabled: false, apiKey: '', appLanguage: 'en', themeMode: 'system', dailyLanguage: '', dailyWordsDate: '', dailyWords: [], notificationsEnabled: false, notificationHour: 9, notificationMinute: 0, dailyTemplateId: null, dailyNewCardLimit: 10, futureSetting: 'keep' })
       );
     });
 
@@ -213,6 +213,23 @@ describe('settings', () => {
       expect(await getDailyTemplateId()).toBe(3);
       await setDailyTemplateId(null);
       expect(await getDailyTemplateId()).toBeNull();
+    });
+  });
+
+  describe('dailyNewCardLimit', () => {
+    test('defaults to 10', async () => {
+      expect(await getDailyNewCardLimit()).toBe(10);
+    });
+
+    test('round-trips and clamps to a safe range', async () => {
+      await setDailyNewCardLimit(25);
+      expect(await getDailyNewCardLimit()).toBe(25);
+
+      await setDailyNewCardLimit(-4);
+      expect(await getDailyNewCardLimit()).toBe(0);
+
+      await setDailyNewCardLimit(999);
+      expect(await getDailyNewCardLimit()).toBe(100);
     });
   });
 });

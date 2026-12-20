@@ -17,7 +17,7 @@ import { Card } from '../components/Card';
 import { Input } from '../components/Input';
 import { Modal } from '../components/Modal';
 import { Button } from '../components/Button';
-import { getAiEnabled, setAiEnabled, getApiKey, setApiKey, getDailyLanguage, setDailyLanguage, getNotificationsEnabled, setNotificationsEnabled, getNotificationHour, setNotificationHour, getNotificationMinute, setNotificationMinute } from '../utils/settings';
+import { getAiEnabled, setAiEnabled, getApiKey, setApiKey, getDailyLanguage, setDailyLanguage, getNotificationsEnabled, setNotificationsEnabled, getNotificationHour, setNotificationHour, getNotificationMinute, setNotificationMinute, getDailyNewCardLimit, setDailyNewCardLimit } from '../utils/settings';
 import { requestNotificationPermissions, scheduleDailyReminder, cancelDailyReminder } from '../utils/notifications';
 import { useTranslation } from '../i18n/TranslationContext';
 import { RootStackParamList, TabParamList } from '../navigation/AppNavigator';
@@ -42,6 +42,7 @@ export default function SettingsScreen() {
   const [notificationsEnabled, setNotificationsEnabledLocal] = useState(false);
   const [notificationHour, setNotificationHourLocal] = useState('9');
   const [notificationMinute, setNotificationMinuteLocal] = useState('0');
+  const [dailyNewCardLimit, setDailyNewCardLimitLocal] = useState('10');
 
   useEffect(() => {
     getAiEnabled().then(setAiEnabledLocal);
@@ -53,6 +54,7 @@ export default function SettingsScreen() {
     getNotificationsEnabled().then(setNotificationsEnabledLocal);
     getNotificationHour().then(h => setNotificationHourLocal(String(h)));
     getNotificationMinute().then(m => setNotificationMinuteLocal(String(m)));
+    getDailyNewCardLimit().then(v => setDailyNewCardLimitLocal(String(v)));
   }, []);
 
   const styles = useMemo(() => StyleSheet.create({
@@ -164,6 +166,46 @@ export default function SettingsScreen() {
       color: colors.border,
       paddingVertical: spacing.md,
     },
+    limitRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.md,
+    },
+    limitLabel: {
+      flex: 1,
+      fontSize: typography.fontSize.sm,
+      color: colors.text,
+      fontWeight: typography.fontWeight.semibold,
+    },
+    stepper: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+    },
+    stepButton: {
+      width: 32,
+      height: 32,
+      borderRadius: borderRadius.sm,
+      borderWidth: 1,
+      borderColor: colors.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.background,
+    },
+    limitInput: {
+      minWidth: 44,
+      paddingHorizontal: spacing.xs,
+      paddingVertical: spacing.xs,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: borderRadius.sm,
+      backgroundColor: colors.background,
+      color: colors.text,
+      fontSize: typography.fontSize.md,
+      fontWeight: typography.fontWeight.bold,
+      textAlign: 'center',
+    },
     sheetContent: { gap: spacing.md },
     testRow: {
       flexDirection: 'row',
@@ -177,6 +219,12 @@ export default function SettingsScreen() {
     system: 'phone-portrait',
     light: 'sunny',
     dark: 'moon',
+  };
+
+  const changeDailyNewCardLimit = (next: number) => {
+    const normalized = Math.max(0, Math.min(100, Math.round(next)));
+    setDailyNewCardLimitLocal(String(normalized));
+    void setDailyNewCardLimit(normalized);
   };
 
   return (
@@ -227,6 +275,65 @@ export default function SettingsScreen() {
                   </Text>
                 </TouchableOpacity>
               ))}
+            </View>
+          </View>
+        </Card>
+
+        {/* DAILY WORKLOAD CARD */}
+        <Card variant="elevated">
+          <View style={styles.card}>
+            <View style={styles.cardHeader}>
+              <Ionicons name="calendar-outline" size={18} color={colors.primary} />
+              <Text style={styles.cardTitle}>{t('settings.studyPlanTitle')}</Text>
+            </View>
+            <Text style={[styles.aiDescription, { marginBottom: spacing.md }]}>
+              {t('settings.dailyNewCardLimitDescription')}
+            </Text>
+            <View style={styles.limitRow}>
+              <Text style={styles.limitLabel}>{t('settings.dailyNewCardLimit')}</Text>
+              <View style={styles.stepper}>
+                <TouchableOpacity
+                  style={styles.stepButton}
+                  onPress={() =>
+                    changeDailyNewCardLimit((parseInt(dailyNewCardLimit, 10) || 0) - 1)
+                  }
+                  accessibilityRole="button"
+                  accessibilityLabel={t('settings.decrease')}
+                >
+                  <Ionicons name="remove" size={16} color={colors.text} />
+                </TouchableOpacity>
+                <TextInput
+                  style={styles.limitInput}
+                  keyboardType="numeric"
+                  value={dailyNewCardLimit}
+                  onChangeText={(text) => {
+                    const digits = text.replace(/[^0-9]/g, '').slice(0, 3);
+                    if (digits === '') {
+                      setDailyNewCardLimitLocal('');
+                      return;
+                    }
+                    const parsed = parseInt(digits, 10);
+                    changeDailyNewCardLimit(parsed);
+                  }}
+                  onBlur={() => {
+                    const parsed = parseInt(dailyNewCardLimit, 10);
+                    changeDailyNewCardLimit(Number.isFinite(parsed) ? parsed : 0);
+                  }}
+                  maxLength={3}
+                  selectTextOnFocus
+                  accessibilityLabel={t('settings.dailyNewCardLimit')}
+                />
+                <TouchableOpacity
+                  style={styles.stepButton}
+                  onPress={() =>
+                    changeDailyNewCardLimit((parseInt(dailyNewCardLimit, 10) || 0) + 1)
+                  }
+                  accessibilityRole="button"
+                  accessibilityLabel={t('settings.increase')}
+                >
+                  <Ionicons name="add" size={16} color={colors.text} />
+                </TouchableOpacity>
+              </View>
             </View>
           </View>
         </Card>
