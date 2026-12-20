@@ -7,6 +7,7 @@ interface Settings {
   reverseMode: boolean;
   aiEnabled: boolean;
   apiKey: string;
+  speechUploadsEnabled: boolean;
   appLanguage: 'en' | 'zh';
   themeMode: 'system' | 'light' | 'dark';
   dailyLanguage: string;
@@ -23,6 +24,7 @@ const DEFAULTS: Settings = {
   reverseMode: false,
   aiEnabled: false,
   apiKey: '',
+  speechUploadsEnabled: false,
   appLanguage: 'en',
   themeMode: 'system',
   dailyLanguage: '',
@@ -95,6 +97,18 @@ export async function getApiKey(): Promise<string> {
 export async function setApiKey(value: string): Promise<void> {
   const settings = await readSettings();
   settings.apiKey = value;
+  await writeSettings(settings);
+}
+
+/** Separate from generic AI: speech audio needs its own explicit opt-in. */
+export async function getSpeechUploadsEnabled(): Promise<boolean> {
+  const settings = await readSettings();
+  return settings.speechUploadsEnabled;
+}
+
+export async function setSpeechUploadsEnabled(value: boolean): Promise<void> {
+  const settings = await readSettings();
+  settings.speechUploadsEnabled = value;
   await writeSettings(settings);
 }
 

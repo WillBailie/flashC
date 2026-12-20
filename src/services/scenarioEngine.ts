@@ -3,6 +3,7 @@ import {
   ScenarioMission,
   ScenarioTurn,
   ScenarioTypedTurn,
+  ScenarioVoiceTurn,
   getMandarinLesson,
 } from '../content/mandarin';
 import { recordLessonAttempt } from '../storage/database';
@@ -57,6 +58,32 @@ export function gradeScenarioTypedReply(
   };
 }
 
+export function isScenarioVoiceTranscriptMatch(
+  turn: ScenarioVoiceTurn,
+  transcript: string
+): boolean {
+  const normalized = normalizeScenarioReply(transcript);
+  return (
+    normalized.length > 0 &&
+    turn.acceptedAnswers.some(
+      (answer) => normalizeScenarioReply(answer) === normalized
+    )
+  );
+}
+
+export function gradeScenarioVoiceTranscript(
+  turn: ScenarioVoiceTurn,
+  transcript: string
+): ScenarioTypedGrade {
+  if (isScenarioVoiceTranscriptMatch(turn, transcript)) {
+    return { correct: true, errorTag: null };
+  }
+  return {
+    correct: false,
+    errorTag: diagnoseTypedAnswer(transcript, turn.acceptedAnswers[0]) ?? 'word_choice',
+  };
+}
+
 export function isScenarioChoiceReplyCorrect(
   turn: ScenarioChoiceTurn,
   optionIndex: number
@@ -73,11 +100,17 @@ export interface ScenarioAttemptDraft {
   stepId: string;
   itemKey: string | null;
   capability: string;
-  format: 'scenario_typed' | 'scenario_choice';
+  format: 'scenario_typed' | 'scenario_choice' | 'scenario_voice';
   correct: boolean;
   usedSupport: boolean;
   response: string | null;
   feedback: string;
+}
+
+export interface ScenarioSpeechProvenance {
+  provider: 'deepseek-asr' | 'self-check';
+  requestId?: string;
+  outcome: 'matched' | 'independent' | 'support' | 'not_yet';
 }
 
 function evidenceStep(turn: ScenarioTurn) {
@@ -98,12 +131,22 @@ function evidenceStep(turn: ScenarioTurn) {
 export function buildScenarioAttemptDraft(
   scenario: ScenarioMission,
   turn: ScenarioTurn,
-  input: { correct: boolean; usedSupport: boolean; response: string | null }
+  input: {
+    correct: boolean;
+    usedSupport: boolean;
+    response: string | null;
+    speech?: ScenarioSpeechProvenance;
+  }
 ): ScenarioAttemptDraft {
   const { step } = evidenceStep(turn);
   const source = scenario.provenance?.source ?? 'curated';
   const modelTag =
     source === 'ai' ? `:${scenario.provenance?.model ?? 'unknown'}` : '';
+  let feedback = `${turn.feedback}\n[scenario:${scenario.id}:${turn.id}:${source}${modelTag}]`;
+  if (turn.kind === 'voice' && input.speech) {
+    const requestTag = input.speech.requestId ? `:${input.speech.requestId}` : '';
+    feedback += `\n[speech:${input.speech.provider}${requestTag}:${input.speech.outcome}]`;
+  }
   return {
     lessonId: turn.evidence.lessonId,
     stepId: turn.evidence.stepId,
@@ -111,11 +154,16 @@ export function buildScenarioAttemptDraft(
       turn.evidence.itemKey ??
       ('itemKey' in step ? step.itemKey ?? null : null),
     capability: step.capability,
-    format: turn.kind === 'typed' ? 'scenario_typed' : 'scenario_choice',
+    format:
+      turn.kind === 'typed'
+        ? 'scenario_typed'
+        : turn.kind === 'choice'
+          ? 'scenario_choice'
+          : 'scenario_voice',
     correct: input.correct,
     usedSupport: input.usedSupport,
     response: input.response,
-    feedback: `${turn.feedback}\n[scenario:${scenario.id}:${turn.id}:${source}${modelTag}]`,
+    feedback,
   };
 }
 
@@ -127,6 +175,7 @@ export async function recordScenarioTurnAttempt(
     correct: boolean;
     usedSupport: boolean;
     response: string | null;
+    speech?: ScenarioSpeechProvenance;
   }
 ): Promise<void> {
   const draft = buildScenarioAttemptDraft(scenario, turn, input);
@@ -174,10 +223,11 @@ function levelInPath(
 export function summarizeScenarioEvidence(
   before: CapabilityPath | null,
   after: CapabilityPath,
-  scenario: ScenarioMission
+  scenario: ScenarioMission,
+  turns: ScenarioTurn[] = scenario.turns
 ): ScenarioEvidenceChange[] {
   const targets = new Map<string, { canDoId: string; modality: CapabilityModality }>();
-  for (const turn of scenario.turns) {
+  for (const turn of turns) {
     const { step } = evidenceStep(turn);
     const modality = stepModality(step);
     if (!modality) continue;

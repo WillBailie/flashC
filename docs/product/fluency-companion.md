@@ -1,6 +1,6 @@
 # Linguivity as a fluency companion
 
-**Status:** proposed product direction. The first retention implementation is tracked as `p5-retention-loop`.
+**Status:** direction approved. The first maintenance loop shipped with the Phase 3B voice beta (see `phase-3b-progress.md`). Escalating intervals, coach/path changes and a full companion home remain follow-up work.
 
 ## The shift
 
@@ -61,7 +61,7 @@ Today should choose among Build, Use and Keep by evidence, learner intent and ti
 For each can-do/modality that is `independent` or `maintained`, derive a next-maintenance due date from the attempt history:
 
 - first independent proof → return check after at least 3 days (current behaviour);
-- first delayed successful proof → maintained, next refresh after ~14 days;
+- first delayed successful proof → maintained, next refresh after ~14 days (**shipped as the first fixed horizon**);
 - each further spaced success → longer interval (for example 28, 56, 84 days, capped around 90);
 - if a later proof falls to `with_support` or `seen`, the clock shortens again.
 
@@ -105,15 +105,14 @@ Guardrails:
 - New-content pushes do not crowd out due maintenance when learning value is roughly equal.
 - A learner can stop new lessons without losing the value of the app.
 
-## First implementation slice (after the voice beta)
+## First implementation slice (shipped with the voice beta)
 
 Keep it small and testable:
 
-1. Extend return/maintenance candidate logic to include `maintained` skills after their next-use horizon.
-2. Add a changed-context completion path for those refreshes, with a reason that names the elapsed time and why it matters.
-3. Replace the dead-end `done` state with a maintenance/use option: due refresh if one exists, otherwise a scenario/return option that says the skills are steady.
-4. Add tests for the clock: 3-day independent, 14-day maintained, longer interval after another success, regression after support.
-5. Track the first metrics in a local, readable report; do not add a new analytics vendor.
+1. **Done:** `findReturnCandidate` now also returns `maintained` skills once 14 days have passed since their last proof, with a distinct "quick refresh" reason. The plan reuses the existing return-check route and changed-situation content.
+2. **Done:** the all-clear `done` message no longer reads as an ending: it says today’s plan is complete, the Mandarin is steady, and points to using it in a scenario or coming back for a refresh.
+3. **Shipped first fixed horizon:** 14 days for maintained skills. Progressive 28/56/90-day stretching is designed but not implemented yet.
+4. **Still next:** expose the next-refresh horizon on CanDo path, add “still yours / use soon” to the weekly coach, add an explicit “just keep it warm today” override, and track a local retention report. Longer interval progression needs proof-count/history beyond the current derived state.
 
 The voice-first slice already in `phase-3-voice-slice-scope.md` is the **Use** path for this model. It should not create a new mastery dimension; it should make learned speaking capabilities easier to reuse.
 
@@ -123,4 +122,3 @@ The voice-first slice already in `phase-3-voice-slice-scope.md` is the **Use** p
 - Infinite new lessons as the only reason to return.
 - Endless revision of every card; maintenance is a small, spaced, productive loop.
 - Guilt notifications or “you’re falling behind” language.
-

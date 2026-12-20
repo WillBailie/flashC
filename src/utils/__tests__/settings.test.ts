@@ -1,5 +1,5 @@
 import * as FileSystem from 'expo-file-system/legacy';
-import { getReverseMode, setReverseMode, clearSettingsCache, getAiEnabled, setAiEnabled, getApiKey, setApiKey, getAppLanguage, setAppLanguage, getDailyLanguage, setDailyLanguage, getDailyWordsData, setDailyWordsData, clearDailyWords, getNotificationsEnabled, setNotificationsEnabled, getNotificationHour, setNotificationHour, getNotificationMinute, setNotificationMinute, getDailyTemplateId, setDailyTemplateId, getDailyNewCardLimit, setDailyNewCardLimit } from '../settings';
+import { getReverseMode, setReverseMode, clearSettingsCache, getAiEnabled, setAiEnabled, getApiKey, setApiKey, getSpeechUploadsEnabled, setSpeechUploadsEnabled, getAppLanguage, setAppLanguage, getDailyLanguage, setDailyLanguage, getDailyWordsData, setDailyWordsData, clearDailyWords, getNotificationsEnabled, setNotificationsEnabled, getNotificationHour, setNotificationHour, getNotificationMinute, setNotificationMinute, getDailyTemplateId, setDailyTemplateId, getDailyNewCardLimit, setDailyNewCardLimit } from '../settings';
 import { DailyWord } from '../../models/types';
 
 jest.mock('expo-file-system/legacy', () => ({
@@ -42,7 +42,7 @@ describe('settings', () => {
       await setReverseMode(true);
       expect(mockedFs.writeAsStringAsync).toHaveBeenCalledWith(
         '/mock/documents/settings.json',
-        JSON.stringify({ reverseMode: true, aiEnabled: false, apiKey: '', appLanguage: 'en', themeMode: 'system', dailyLanguage: '', dailyWordsDate: '', dailyWords: [], notificationsEnabled: false, notificationHour: 9, notificationMinute: 0, dailyTemplateId: null, dailyNewCardLimit: 10 })
+        JSON.stringify({ reverseMode: true, aiEnabled: false, apiKey: '', speechUploadsEnabled: false, appLanguage: 'en', themeMode: 'system', dailyLanguage: '', dailyWordsDate: '', dailyWords: [], notificationsEnabled: false, notificationHour: 9, notificationMinute: 0, dailyTemplateId: null, dailyNewCardLimit: 10 })
       );
     });
 
@@ -51,7 +51,7 @@ describe('settings', () => {
       await setReverseMode(false);
       expect(mockedFs.writeAsStringAsync).toHaveBeenCalledWith(
         '/mock/documents/settings.json',
-        JSON.stringify({ reverseMode: false, aiEnabled: false, apiKey: '', appLanguage: 'en', themeMode: 'system', dailyLanguage: '', dailyWordsDate: '', dailyWords: [], notificationsEnabled: false, notificationHour: 9, notificationMinute: 0, dailyTemplateId: null, dailyNewCardLimit: 10 })
+        JSON.stringify({ reverseMode: false, aiEnabled: false, apiKey: '', speechUploadsEnabled: false, appLanguage: 'en', themeMode: 'system', dailyLanguage: '', dailyWordsDate: '', dailyWords: [], notificationsEnabled: false, notificationHour: 9, notificationMinute: 0, dailyTemplateId: null, dailyNewCardLimit: 10 })
       );
     });
 
@@ -62,7 +62,7 @@ describe('settings', () => {
       await setReverseMode(false);
       expect(mockedFs.writeAsStringAsync).toHaveBeenCalledWith(
         '/mock/documents/settings.json',
-        JSON.stringify({ reverseMode: false, aiEnabled: false, apiKey: '', appLanguage: 'en', themeMode: 'system', dailyLanguage: '', dailyWordsDate: '', dailyWords: [], notificationsEnabled: false, notificationHour: 9, notificationMinute: 0, dailyTemplateId: null, dailyNewCardLimit: 10, futureSetting: 'keep' })
+        JSON.stringify({ reverseMode: false, aiEnabled: false, apiKey: '', speechUploadsEnabled: false, appLanguage: 'en', themeMode: 'system', dailyLanguage: '', dailyWordsDate: '', dailyWords: [], notificationsEnabled: false, notificationHour: 9, notificationMinute: 0, dailyTemplateId: null, dailyNewCardLimit: 10, futureSetting: 'keep' })
       );
     });
 
@@ -101,6 +101,16 @@ describe('settings', () => {
       expect(await getApiKey()).toBe('sk-test-key-123');
       await setApiKey('');
       expect(await getApiKey()).toBe('');
+    });
+
+    test('voice upload consent is separate and defaults to false', async () => {
+      expect(await getSpeechUploadsEnabled()).toBe(false);
+      await setAiEnabled(true);
+      expect(await getSpeechUploadsEnabled()).toBe(false);
+      await setSpeechUploadsEnabled(true);
+      expect(await getSpeechUploadsEnabled()).toBe(true);
+      await setSpeechUploadsEnabled(false);
+      expect(await getSpeechUploadsEnabled()).toBe(false);
     });
   });
 

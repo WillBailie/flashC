@@ -10,8 +10,10 @@ import { getCapabilityPath } from '../capabilityEngine';
 import {
   buildScenarioAttemptDraft,
   gradeScenarioTypedReply,
+  gradeScenarioVoiceTranscript,
   isScenarioChoiceReplyCorrect,
   isScenarioTypedReplyCorrect,
+  isScenarioVoiceTranscriptMatch,
   recordScenarioTurnAttempt,
 } from '../scenarioEngine';
 
@@ -29,6 +31,7 @@ describe('curated Mandarin scenario content', () => {
     for (const scenario of MANDARIN_SCENARIOS) {
       expect(getMandarinScenario(scenario.id)).toBe(scenario);
       expect(scenario.turns.filter((turn) => turn.isSurprise)).toHaveLength(1);
+      expect(scenario.turns.filter((turn) => turn.kind === 'voice')).toHaveLength(1);
       expect(scenario.turns.length).toBeGreaterThanOrEqual(3);
       expect(scenario.minutes).toBeLessThanOrEqual(5);
       for (const turn of scenario.turns) {
@@ -39,9 +42,13 @@ describe('curated Mandarin scenario content', () => {
         expect(turn.evidence.lessonId).toBe(scenario.lessonId);
         expect(turn.modelAnswer.length).toBeGreaterThan(0);
         expect(turn.feedback.length).toBeGreaterThan(10);
-        if (turn.kind === 'typed') {
+        if (turn.kind === 'typed' || turn.kind === 'voice') {
           expect(turn.acceptedAnswers).toContain(turn.modelAnswer);
           expect(turn.acceptedAnswers.length).toBeGreaterThan(0);
+          if (turn.kind === 'voice') {
+            expect(lesson!.phrases[turn.targetPhraseKey]).toBeDefined();
+            expect(step?.kind).toBe('speak');
+          }
         } else {
           expect(turn.options[turn.correctIndex]).toBe(turn.modelAnswer);
         }
@@ -58,6 +65,8 @@ describe('scenario reply grading', () => {
   if (surpriseTurn.kind !== 'typed') throw new Error('expected typed surprise');
   const choiceTurn = cafe.turns[3];
   if (choiceTurn.kind !== 'choice') throw new Error('expected choice turn');
+  const voiceTurn = cafe.turns.find((turn) => turn.id === 'cafe-say-to-go');
+  if (!voiceTurn || voiceTurn.kind !== 'voice') throw new Error('expected voice turn');
 
   test('a typed reply is correct without keyboard punctuation and accepts a changed target', () => {
     expect(isScenarioTypedReplyCorrect(typedTurn, ' 我要一杯茶 ')).toBe(true);
@@ -81,6 +90,16 @@ describe('scenario reply grading', () => {
   test('choice grading is exact', () => {
     expect(isScenarioChoiceReplyCorrect(choiceTurn, 1)).toBe(true);
     expect(isScenarioChoiceReplyCorrect(choiceTurn, 0)).toBe(false);
+  });
+
+  test('a voice transcript reports intelligibility without needing punctuation', () => {
+    expect(isScenarioVoiceTranscriptMatch(voiceTurn, '带走谢谢')).toBe(true);
+    expect(isScenarioVoiceTranscriptMatch(voiceTurn, '带我走，谢谢')).toBe(false);
+    expect(gradeScenarioVoiceTranscript(voiceTurn, '带走，谢谢！')).toEqual({
+      correct: true,
+      errorTag: null,
+    });
+    expect(gradeScenarioVoiceTranscript(voiceTurn, '谢谢').correct).toBe(false);
   });
 });
 
@@ -121,6 +140,35 @@ describe('scenario evidence bridge', () => {
       format: 'scenario_choice',
       usedSupport: true,
     });
+
+    const cafeVoiceTurn = cafe.turns.find((turn) => turn.id === 'cafe-say-to-go');
+    if (!cafeVoiceTurn || cafeVoiceTurn.kind !== 'voice') {
+      throw new Error('expected voice turn');
+    }
+    const voiceDraft = buildScenarioAttemptDraft(cafe, cafeVoiceTurn, {
+      correct: true,
+      usedSupport: false,
+      response: '带走，谢谢',
+      speech: { provider: 'deepseek-asr', requestId: 'req-1', outcome: 'matched' },
+    });
+    expect(voiceDraft).toMatchObject({
+      lessonId: 'zh-cafe-01',
+      stepId: 'speak_to_go',
+      itemKey: 'to_go',
+      capability: 'speaking',
+      format: 'scenario_voice',
+      correct: true,
+      usedSupport: false,
+      response: '带走，谢谢',
+    });
+    expect(voiceDraft.feedback).toContain('[speech:deepseek-asr:req-1:matched]');
+    const selfDraft = buildScenarioAttemptDraft(cafe, cafeVoiceTurn, {
+      correct: false,
+      usedSupport: true,
+      response: 'self:not_yet',
+      speech: { provider: 'self-check', outcome: 'not_yet' },
+    });
+    expect(selfDraft.feedback).toContain('[speech:self-check:not_yet]');
   });
 
   test('recording a scenario turn updates the same capability state through lesson attempts', async () => {

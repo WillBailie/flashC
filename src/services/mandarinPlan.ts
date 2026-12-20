@@ -60,6 +60,8 @@ export interface PlannerScoreInput {
 
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** First retention horizon after an independent skill is first maintained. */
+export const MAINTENANCE_INTERVAL_DAYS = 14;
 
 /**
  * A small, visible utility function, not a pretend "AI" score. Weights:
@@ -270,6 +272,7 @@ interface ReturnCandidate {
   goalId: string;
   goalTitle: string;
   daysSince: number;
+  maintenance: boolean;
   canDoId: string;
   canDoTitle: string;
   modality: CapabilityModality;
@@ -290,11 +293,20 @@ export function findReturnCandidate(
       const lesson = getMandarinLesson(canDo.lessonId);
       if (!lesson) continue;
       for (const modality of canDo.modalities) {
-        if (modality.level !== 'independent' || !modality.lastAttemptAt || !modality.stepId) {
+        const isIndependent = modality.level === 'independent';
+        const isMaintained = modality.level === 'maintained';
+        if (
+          (!isIndependent && !isMaintained) ||
+          !modality.lastAttemptAt ||
+          !modality.stepId
+        ) {
           continue;
         }
         const elapsedMs = now.getTime() - new Date(modality.lastAttemptAt).getTime();
-        if (elapsedMs < MEANINGFUL_DELAY_MS) continue;
+        const delayMs = isMaintained
+          ? MAINTENANCE_INTERVAL_DAYS * DAY_MS
+          : MEANINGFUL_DELAY_MS;
+        if (elapsedMs < delayMs) continue;
         if (!best || elapsedMs > best.elapsedMs) {
           best = {
             lessonId: lesson.id,
@@ -303,6 +315,7 @@ export function findReturnCandidate(
             goalId: goal.goalId,
             goalTitle: goal.goalTitle,
             daysSince: Math.floor(elapsedMs / (24 * 60 * 60 * 1000)),
+            maintenance: isMaintained,
             canDoId: canDo.canDoId,
             canDoTitle: canDo.title,
             modality: modality.modality,
@@ -418,7 +431,9 @@ export async function getMandarinTodayPlan(
       title: returnCandidate.title,
       subtitle: returnCandidate.subtitle,
       minutes: profile.dailyMinutes,
-      reason: `It has been ${returnCandidate.daysSince} days since your last clean proof. A return check protects an independent skill before it fades.`,
+      reason: returnCandidate.maintenance
+        ? `It has been ${returnCandidate.daysSince} days since you last used this. A quick refresh in a new situation keeps it ready.`
+        : `It has been ${returnCandidate.daysSince} days since your last clean proof. A return check protects an independent skill before it fades.`,
       lessonId: returnCandidate.lessonId,
       goalId: returnCandidate.goalId,
       goalTitle: returnCandidate.goalTitle,
@@ -544,7 +559,8 @@ export async function getMandarinTodayPlan(
     nextReviewDate,
     nextReviewCount,
     stretch,
-    reason: 'All three goals are complete and no reviews are due today.',
+    reason:
+      'You have completed today’s plan. Your Mandarin is steady — use it in a scenario or come back when a refresh is due.',
     alternatives: [],
   };
 }

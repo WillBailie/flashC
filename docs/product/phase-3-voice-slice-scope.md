@@ -1,6 +1,6 @@
 # Phase 3B scope — voice-first conversation (proposed)
 
-**Status:** proposed for approval. No implementation yet.
+**Status:** approved and implemented as the Phase 3B voice beta (see `phase-3b-progress.md`). First gate passed on the Android emulator.
 
 **Recommended next slice:** add a small voice-first **speaking reply** to each existing scenario, with optional DeepSeek Speech-to-Text intelligibility feedback. Keep the existing text/choice path and offline record/playback self-check intact.
 

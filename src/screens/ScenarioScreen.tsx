@@ -1,14 +1,21 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import * as FileSystem from 'expo-file-system/legacy';
+import {
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+  useAudioStream,
+} from 'expo-audio';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -26,8 +33,10 @@ import {
   ScenarioEvidenceChange,
   createScenarioSessionId,
   gradeScenarioTypedReply,
+  gradeScenarioVoiceTranscript,
   isScenarioChoiceReplyCorrect,
   recordScenarioTurnAttempt,
+  ScenarioSpeechProvenance,
   summarizeScenarioEvidence,
 } from '../services/scenarioEngine';
 import {
@@ -40,8 +49,20 @@ import {
   applyScenarioVariation,
   getScenarioVariation,
 } from '../services/scenarioAi';
+import {
+  SPEECH_UPLOAD_MAX_BYTES,
+  SPEECH_UPLOAD_MAX_SECONDS,
+  SpeechTranscriptionError,
+  requestSpeechTranscription,
+} from '../services/speechAsr';
+import {
+  getAiEnabled,
+  getApiKey,
+  getSpeechUploadsEnabled,
+} from '../utils/settings';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Scenario'>;
+type VoiceSelfRating = 'independent' | 'support' | 'not_yet';
 
 export default function ScenarioScreen({ navigation, route }: Props) {
   const { colors } = useTheme();
@@ -73,6 +94,78 @@ export default function ScenarioScreen({ navigation, route }: Props) {
   const [generatingVariation, setGeneratingVariation] = useState(false);
   const [aiNotice, setAiNotice] = useState<{ ok: boolean; message: string } | null>(
     null
+  );
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [speechReady, setSpeechReady] = useState(false);
+  const [voiceUri, setVoiceUri] = useState<string | null>(null);
+  const [voiceDuration, setVoiceDuration] = useState<number | null>(null);
+  const [voiceSize, setVoiceSize] = useState<number | null>(null);
+  const [voiceRecording, setVoiceRecording] = useState(false);
+  const [voiceTranscribing, setVoiceTranscribing] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [voiceTranscript, setVoiceTranscript] = useState<string | null>(null);
+  const [voiceMismatch, setVoiceMismatch] = useState<{
+    tag: BuildErrorTag | null;
+  } | null>(null);
+  const [voiceRequestId, setVoiceRequestId] = useState<string | null>(null);
+  const [voiceSelfRating, setVoiceSelfRating] = useState<VoiceSelfRating | null>(
+    null
+  );
+  const voiceUriRef = useRef<string | null>(null);
+  const voiceRecordingRef = useRef(false);
+  const { stream } = useAudioStream({
+    sampleRate: 16000,
+    channels: 1,
+    encoding: 'int16',
+  });
+  const turns = scenario
+    ? voiceEnabled
+      ? scenario.turns
+      : scenario.turns.filter((item) => item.kind !== 'voice')
+    : [];
+
+  useEffect(() => {
+    let alive = true;
+    if (!voiceEnabled) {
+      setSpeechReady(false);
+      return () => {
+        alive = false;
+      };
+    }
+    void (async () => {
+      try {
+        const [ai, consent, key] = await Promise.all([
+          getAiEnabled(),
+          getSpeechUploadsEnabled(),
+          getApiKey(),
+        ]);
+        if (alive) setSpeechReady(Boolean(ai && consent && key.trim()));
+      } catch {
+        if (alive) setSpeechReady(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [voiceEnabled]);
+
+  useEffect(
+    () => () => {
+      if (voiceRecordingRef.current) {
+        voiceRecordingRef.current = false;
+        try {
+          stream.stop();
+        } catch {
+          // Native recorder may already be released.
+        }
+      }
+      const uri = voiceUriRef.current;
+      voiceUriRef.current = null;
+      if (uri) {
+        void FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+      }
+    },
+    [stream]
   );
 
   const styles = useMemo(
@@ -392,6 +485,114 @@ export default function ScenarioScreen({ navigation, route }: Props) {
           fontSize: typography.fontSize.sm,
           color: colors.textSecondary,
         },
+        voiceToggleCard: {
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: spacing.md,
+          padding: spacing.md,
+          borderRadius: borderRadius.lg,
+          backgroundColor: colors.surfaceVariant,
+          marginBottom: spacing.md,
+        },
+        voiceToggleTitle: {
+          fontSize: typography.fontSize.md,
+          fontWeight: typography.fontWeight.bold,
+          color: colors.text,
+        },
+        voiceToggleBody: {
+          fontSize: typography.fontSize.xs,
+          lineHeight: typography.fontSize.xs * typography.lineHeight.normal,
+          color: colors.textSecondary,
+          marginTop: 2,
+        },
+        voicePanel: {
+          padding: spacing.md,
+          borderRadius: borderRadius.lg,
+          borderWidth: 1,
+          borderColor: colors.border,
+          backgroundColor: colors.surface,
+          marginBottom: spacing.md,
+        },
+        voicePanelLabel: {
+          fontSize: typography.fontSize.xs,
+          fontWeight: typography.fontWeight.bold,
+          letterSpacing: 0.7,
+          textTransform: 'uppercase',
+          color: colors.textSecondary,
+          marginBottom: spacing.xs,
+        },
+        voiceHelp: {
+          fontSize: typography.fontSize.xs,
+          lineHeight: typography.fontSize.xs * typography.lineHeight.normal,
+          color: colors.textSecondary,
+          marginBottom: spacing.sm,
+        },
+        recordRow: {
+          flexDirection: 'row',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: spacing.sm,
+        },
+        recordButton: {
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: spacing.xs,
+          paddingHorizontal: spacing.md,
+          paddingVertical: spacing.sm,
+          borderRadius: borderRadius.full,
+          backgroundColor: colors.primary,
+        },
+        recordButtonActive: { backgroundColor: colors.again },
+        recordButtonDisabled: { opacity: 0.5 },
+        recordButtonText: {
+          fontSize: typography.fontSize.sm,
+          fontWeight: typography.fontWeight.bold,
+          color: colors.textInverse,
+        },
+        voicePlayback: {
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: spacing.sm,
+          marginTop: spacing.sm,
+        },
+        voiceMeta: {
+          fontSize: typography.fontSize.xs,
+          color: colors.textSecondary,
+        },
+        voiceError: {
+          fontSize: typography.fontSize.xs,
+          lineHeight: typography.fontSize.xs * typography.lineHeight.normal,
+          color: colors.danger,
+          marginTop: spacing.sm,
+        },
+        voiceSelfCheck: {
+          marginBottom: spacing.md,
+        },
+        voiceSelfCheckLabel: {
+          fontSize: typography.fontSize.xs,
+          fontWeight: typography.fontWeight.bold,
+          letterSpacing: 0.7,
+          textTransform: 'uppercase',
+          color: colors.textSecondary,
+          marginBottom: spacing.xs,
+        },
+        voiceRating: {
+          padding: spacing.sm,
+          borderRadius: borderRadius.md,
+          borderWidth: 1,
+          borderColor: colors.border,
+          backgroundColor: colors.surface,
+          marginBottom: spacing.xs,
+        },
+        voiceRatingSelected: {
+          borderColor: colors.primary,
+          backgroundColor: withAlpha(colors.primary, 0.08),
+        },
+        voiceRatingDisabled: { opacity: 0.4 },
+        voiceRatingText: {
+          fontSize: typography.fontSize.sm,
+          color: colors.text,
+        },
       }),
     [colors, insets.top]
   );
@@ -429,8 +630,8 @@ export default function ScenarioScreen({ navigation, route }: Props) {
     );
   }
 
-  const turn = scenario.turns[turnIndex] ?? null;
-  const isLastTurn = turnIndex === scenario.turns.length - 1;
+  const turn = turns[turnIndex] ?? null;
+  const isLastTurn = turnIndex === turns.length - 1;
 
   const resetTurn = () => {
     setTypedAnswer('');
@@ -439,6 +640,22 @@ export default function ScenarioScreen({ navigation, route }: Props) {
     setSolved(false);
     setRevealed(false);
     setErrorTag(null);
+    const uri = voiceUriRef.current;
+    voiceUriRef.current = null;
+    voiceRecordingRef.current = false;
+    if (uri) {
+      void FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+    }
+    setVoiceUri(null);
+    setVoiceDuration(null);
+    setVoiceSize(null);
+    setVoiceRecording(false);
+    setVoiceTranscribing(false);
+    setVoiceError(null);
+    setVoiceTranscript(null);
+    setVoiceMismatch(null);
+    setVoiceRequestId(null);
+    setVoiceSelfRating(null);
   };
 
   const begin = async () => {
@@ -510,25 +727,39 @@ export default function ScenarioScreen({ navigation, route }: Props) {
   const showModel = () => {
     setRevealed(true);
     setWrongOnce(true);
-    setSolved(true);
     setErrorTag(null);
+    if (turn?.kind !== 'voice') setSolved(true);
   };
 
   const recordAndAdvance = async () => {
     if (!turn || !solved || saving) return;
     setSaving(true);
     try {
-      const response =
-        turn.kind === 'choice'
-          ? turn.options[turn.correctIndex]
-          : revealed
-            ? turn.modelAnswer
-            : typedAnswer.trim();
+      let correct = true;
+      let response: string | null;
+      let speech: ScenarioSpeechProvenance | undefined;
+      if (turn.kind === 'voice') {
+        const self = voiceSelfRating;
+        correct = self ? self !== 'not_yet' : true;
+        response = self ? `self:${self}` : voiceTranscript;
+        speech = self
+          ? { provider: 'self-check', outcome: self }
+          : {
+              provider: 'deepseek-asr',
+              requestId: voiceRequestId ?? undefined,
+              outcome: 'matched',
+            };
+      } else if (turn.kind === 'choice') {
+        response = turn.options[turn.correctIndex];
+      } else {
+        response = revealed ? turn.modelAnswer : typedAnswer.trim();
+      }
       await recordScenarioTurnAttempt(scenario, turn, {
         sessionId: sessionIdRef.current,
-        correct: true,
+        correct,
         usedSupport: wrongOnce,
         response,
+        speech,
       });
       setOutcomes((previous) => [
         ...previous,
@@ -538,7 +769,7 @@ export default function ScenarioScreen({ navigation, route }: Props) {
         const afterPath = await getCapabilityPath();
         setCompletion({
           afterPath,
-          changes: summarizeScenarioEvidence(beforePath, afterPath, scenario),
+          changes: summarizeScenarioEvidence(beforePath, afterPath, scenario, turns),
         });
       } else {
         setTurnIndex((index) => index + 1);
@@ -549,6 +780,157 @@ export default function ScenarioScreen({ navigation, route }: Props) {
     } finally {
       setSaving(false);
     }
+  };
+
+  const voiceTooLarge =
+    (voiceDuration ?? 0) > SPEECH_UPLOAD_MAX_SECONDS ||
+    (voiceSize ?? 0) > SPEECH_UPLOAD_MAX_BYTES;
+
+  const startVoiceRecording = async () => {
+    if (
+      !turn ||
+      turn.kind !== 'voice' ||
+      voiceRecording ||
+      voiceTranscribing ||
+      solved ||
+      saving
+    ) {
+      return;
+    }
+    setVoiceError(null);
+    setVoiceMismatch(null);
+    setVoiceTranscript(null);
+    setVoiceRequestId(null);
+    setVoiceSelfRating(null);
+    setWrongOnce(false);
+    try {
+      const permission = await requestRecordingPermissionsAsync();
+      if (!permission.granted) {
+        setVoiceError(t('scenario.voicePermission'));
+        return;
+      }
+      await setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
+      });
+      const previous = voiceUriRef.current;
+      if (previous) {
+        voiceUriRef.current = null;
+        void FileSystem.deleteAsync(previous, { idempotent: true }).catch(() => {});
+      }
+      await stream.start();
+      const file = await stream.startFileRecordingAsync({ format: 'wav' });
+      voiceUriRef.current = file.uri;
+      voiceRecordingRef.current = true;
+      setVoiceUri(file.uri);
+      setVoiceDuration(null);
+      setVoiceSize(null);
+      setVoiceRecording(true);
+    } catch {
+      voiceRecordingRef.current = false;
+      setVoiceRecording(false);
+      try {
+        stream.stop();
+      } catch {
+        // Recorder may already be released.
+      }
+      setVoiceError(t('scenario.voiceRecordError'));
+    }
+  };
+
+  const stopVoiceRecording = async () => {
+    if (!voiceRecording) return;
+    try {
+      const result = await stream.stopFileRecordingAsync();
+      stream.stop();
+      voiceRecordingRef.current = false;
+      setVoiceRecording(false);
+      void setAudioModeAsync({
+        allowsRecording: false,
+        playsInSilentMode: true,
+      }).catch(() => {});
+      voiceUriRef.current = result.uri;
+      setVoiceUri(result.uri);
+      setVoiceDuration(result.duration);
+      setVoiceSize(result.size);
+      setVoiceError(
+        result.duration > SPEECH_UPLOAD_MAX_SECONDS ||
+          result.size > SPEECH_UPLOAD_MAX_BYTES
+          ? t('scenario.voiceTooLong')
+          : null
+      );
+    } catch {
+      voiceRecordingRef.current = false;
+      setVoiceRecording(false);
+      try {
+        stream.stop();
+      } catch {
+        // Recorder may already be released.
+      }
+      setVoiceError(t('scenario.voiceRecordError'));
+    }
+  };
+
+  const checkVoiceWithAi = async () => {
+    if (
+      !turn ||
+      turn.kind !== 'voice' ||
+      !voiceUri ||
+      !speechReady ||
+      voiceTranscribing ||
+      solved ||
+      saving
+    ) {
+      return;
+    }
+    if (voiceTooLarge || voiceDuration === null || voiceSize === null) {
+      setVoiceError(t('scenario.voiceTooLong'));
+      return;
+    }
+    setVoiceTranscribing(true);
+    setVoiceError(null);
+    setVoiceMismatch(null);
+    try {
+      const result = await requestSpeechTranscription({
+        uri: voiceUri,
+        durationSeconds: voiceDuration,
+        sizeBytes: voiceSize,
+      });
+      setVoiceTranscript(result.text);
+      setVoiceRequestId(result.requestId);
+      const grade = gradeScenarioVoiceTranscript(turn, result.text);
+      if (grade.correct) {
+        setWrongOnce(revealed);
+        setSolved(true);
+      } else {
+        setVoiceMismatch({ tag: grade.errorTag });
+        setWrongOnce(revealed);
+      }
+    } catch (error) {
+      const code =
+        error instanceof SpeechTranscriptionError ? error.code : 'network';
+      const key =
+        code === 'consent_required' || code === 'ai_disabled' || code === 'missing_key'
+          ? 'scenario.voiceUnavailable'
+          : code === 'too_large' || code === 'too_long'
+            ? 'scenario.voiceTooLong'
+            : code === 'timeout'
+              ? 'scenario.voiceTimeout'
+              : 'scenario.voiceCheckFailed';
+      setVoiceError(t(key));
+    } finally {
+      setVoiceTranscribing(false);
+    }
+  };
+
+  const chooseVoiceSelfRating = (rating: VoiceSelfRating) => {
+    if (!turn || turn.kind !== 'voice') return;
+    if (rating === 'independent' && revealed) return;
+    setVoiceSelfRating(rating);
+    setWrongOnce(rating !== 'independent');
+    setVoiceMismatch(null);
+    setVoiceError(null);
+    setSolved(true);
   };
 
   if (!opened) {
@@ -577,11 +959,26 @@ export default function ScenarioScreen({ navigation, route }: Props) {
             <Ionicons name="chatbubbles-outline" size={16} color={colors.textSecondary} />
             <Text style={styles.metaText}>
               {t('scenario.meta', {
-                turns: String(scenario.turns.length),
+                turns: String(turns.length),
                 minutes: String(scenario.minutes),
               })}
             </Text>
           </View>
+          {scenario.turns.some((item) => item.kind === 'voice') && (
+            <View style={styles.voiceToggleCard}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.voiceToggleTitle}>{t('scenario.voiceToggleTitle')}</Text>
+                <Text style={styles.voiceToggleBody}>{t('scenario.voiceToggleBody')}</Text>
+              </View>
+              <Switch
+                value={voiceEnabled}
+                onValueChange={setVoiceEnabled}
+                accessibilityLabel={t('scenario.voiceToggleTitle')}
+                trackColor={{ false: colors.border, true: withAlpha(colors.primary, 0.4) }}
+                thumbColor={voiceEnabled ? colors.primary : colors.textSecondary}
+              />
+            </View>
+          )}
           <Text style={styles.body}>{t('scenario.introBody')}</Text>
           <Button
             title={t('scenario.aiTry')}
@@ -679,10 +1076,22 @@ export default function ScenarioScreen({ navigation, route }: Props) {
   if (!turn) return null;
 
   const isTyped = turn.kind === 'typed';
-  const hasFailedTry = wrongOnce && !solved;
+  const isVoice = turn.kind === 'voice';
+  const hasFailedTry = wrongOnce && !solved && !isVoice;
   const partnerAudio = turn.partner.audioKey
     ? getMandarinAudio(turn.partner.audioKey)
     : null;
+  const solvedTitle = revealed
+    ? t('scenario.revealedTitle')
+    : isVoice && voiceSelfRating === 'not_yet'
+      ? t('scenario.voiceNotYetTitle')
+      : isVoice && voiceSelfRating === 'support'
+        ? t('scenario.voiceSupportTitle')
+        : t('scenario.correctTitle');
+  const solvedBody =
+    isVoice && voiceSelfRating === 'not_yet'
+      ? t('scenario.voiceNotYetBody')
+      : turn.feedback;
 
   return (
     <View style={styles.container}>
@@ -692,7 +1101,7 @@ export default function ScenarioScreen({ navigation, route }: Props) {
           <Text style={styles.progressText}>
             {t('scenario.turnProgress', {
               current: String(turnIndex + 1),
-              total: String(scenario.turns.length),
+              total: String(turns.length),
             })}
           </Text>
           {turn.isSurprise && (
@@ -742,7 +1151,7 @@ export default function ScenarioScreen({ navigation, route }: Props) {
             autoCapitalize="none"
             multiline
           />
-        ) : (
+        ) : isVoice ? null : (
           <View>
             {turn.kind === 'choice' &&
               turn.options.map((option, index) => {
@@ -781,6 +1190,145 @@ export default function ScenarioScreen({ navigation, route }: Props) {
           </View>
         )}
 
+        {isVoice && turn.kind === 'voice' && (
+          <View>
+            <View style={styles.voicePanel}>
+              <Text style={styles.voicePanelLabel}>{t('scenario.voicePanelLabel')}</Text>
+              <Text style={styles.voiceHelp}>
+                {speechReady
+                  ? t('scenario.voiceHelpAi')
+                  : t('scenario.voiceHelpSelf')}
+              </Text>
+              <View style={styles.recordRow}>
+                <Pressable
+                  style={[
+                    styles.recordButton,
+                    (voiceRecording || voiceTranscribing) && styles.recordButtonActive,
+                    (voiceTranscribing || saving) && styles.recordButtonDisabled,
+                  ]}
+                  onPress={() =>
+                    void (voiceRecording ? stopVoiceRecording() : startVoiceRecording())
+                  }
+                  disabled={voiceTranscribing || saving || solved}
+                  accessibilityRole="button"
+                  accessibilityLabel={t(
+                    voiceRecording
+                      ? 'scenario.stopRecording'
+                      : 'scenario.recordReply'
+                  )}
+                >
+                  <Ionicons
+                    name={voiceRecording ? 'stop' : 'mic'}
+                    size={16}
+                    color={colors.textInverse}
+                  />
+                  <Text style={styles.recordButtonText}>
+                    {t(
+                      voiceRecording
+                        ? 'scenario.stopRecording'
+                        : 'scenario.recordReply'
+                    )}
+                  </Text>
+                </Pressable>
+              </View>
+              {voiceUri && !voiceRecording && (
+                <View style={styles.voicePlayback}>
+                  <AudioButton
+                    source={{ uri: voiceUri }}
+                    compact
+                    label={t('scenario.playRecording')}
+                  />
+                  {voiceDuration !== null && (
+                    <Text style={styles.voiceMeta}>
+                      {t('scenario.recordingLength', {
+                        seconds: String(Math.max(1, Math.round(voiceDuration))),
+                      })}
+                    </Text>
+                  )}
+                </View>
+              )}
+              {speechReady && voiceUri && !voiceTooLarge && !voiceRecording && !solved && (
+                <View style={{ marginTop: spacing.sm }}>
+                  <Button
+                    title={t('scenario.checkWithAi')}
+                    variant="secondary"
+                    onPress={() => void checkVoiceWithAi()}
+                    loading={voiceTranscribing}
+                    disabled={voiceTranscribing || saving}
+                    fullWidth
+                  />
+                </View>
+              )}
+              {!speechReady && (
+                <Text style={styles.voiceHelp}>
+                  {t('scenario.voiceTranscriptOff')}
+                </Text>
+              )}
+              {voiceError && (
+                <Text style={styles.voiceError}>{voiceError}</Text>
+              )}
+              {voiceMismatch && !solved && (
+                <View style={[styles.feedback, styles.feedbackWarn, { marginTop: spacing.sm }]}>
+                  <Text style={styles.feedbackTitle}>
+                    {t('scenario.voiceMismatchTitle')}
+                  </Text>
+                  <Text style={styles.feedbackBody}>
+                    {t('scenario.voiceMismatchBody')}
+                  </Text>
+                  {voiceTranscript && (
+                    <Text style={[styles.feedbackBody, { marginTop: spacing.xs }]}>
+                      {t('scenario.voiceHeard', { text: voiceTranscript })}
+                    </Text>
+                  )}
+                  {voiceMismatch.tag && (
+                    <Text style={[styles.feedbackBody, { marginTop: spacing.xs }]}>
+                      {t(`lesson.buildHint.${voiceMismatch.tag}`)}
+                    </Text>
+                  )}
+                  <Text style={[styles.feedbackBody, { marginTop: spacing.xs }]}>
+                    {t('scenario.voiceMismatchNote')}
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            {!solved && (
+              <View style={styles.voiceSelfCheck}>
+                <Text style={styles.voiceSelfCheckLabel}>
+                  {t('lesson.selfCheckLabel')}
+                </Text>
+                {(
+                  [
+                    ['independent', 'lesson.selfCheckIndependent'],
+                    ['support', 'lesson.selfCheckSupport'],
+                    ['not_yet', 'lesson.selfCheckNotYet'],
+                  ] as const
+                ).map(([value, labelKey]) => {
+                  const selected = voiceSelfRating === value;
+                  const disabled =
+                    (value === 'independent' && revealed) || voiceTranscribing;
+                  return (
+                    <Pressable
+                      key={value}
+                      style={[
+                        styles.voiceRating,
+                        selected && styles.voiceRatingSelected,
+                        disabled && styles.voiceRatingDisabled,
+                      ]}
+                      disabled={disabled}
+                      onPress={() => chooseVoiceSelfRating(value)}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected, disabled }}
+                    >
+                      <Text style={styles.voiceRatingText}>{t(labelKey)}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+          </View>
+        )}
+
         {hasFailedTry && (
           <View style={[styles.feedback, styles.feedbackWarn]}>
             <Text style={styles.feedbackTitle}>
@@ -801,15 +1349,28 @@ export default function ScenarioScreen({ navigation, route }: Props) {
           </View>
         )}
 
+        {isVoice && revealed && !solved && (
+          <View style={[styles.feedback, styles.feedbackWarn]}>
+            <Text style={styles.feedbackTitle}>{t('scenario.revealedTitle')}</Text>
+            <Text style={styles.modelAnswer}>{turn.modelAnswer}</Text>
+            <Text style={styles.feedbackBody}>{t('scenario.revealedNote')}</Text>
+          </View>
+        )}
+
         {solved && (
           <View style={[styles.feedback, styles.feedbackSuccess]}>
             <Text style={styles.feedbackTitle}>
-              {revealed ? t('scenario.revealedTitle') : t('scenario.correctTitle')}
+              {solvedTitle}
             </Text>
             {revealed && (
               <Text style={styles.modelAnswer}>{turn.modelAnswer}</Text>
             )}
-            <Text style={styles.feedbackBody}>{turn.feedback}</Text>
+            {isVoice && voiceSelfRating === null && voiceTranscript && (
+              <Text style={[styles.feedbackBody, { marginBottom: spacing.xs }]}>
+                {t('scenario.voiceHeard', { text: voiceTranscript })}
+              </Text>
+            )}
+            <Text style={styles.feedbackBody}>{solvedBody}</Text>
             {revealed && (
               <Text style={[styles.feedbackBody, { marginTop: spacing.xs }]}>
                 {t('scenario.revealedNote')}
@@ -818,7 +1379,7 @@ export default function ScenarioScreen({ navigation, route }: Props) {
           </View>
         )}
 
-        {!solved && (
+        {!solved && !revealed && (
           <Pressable
             style={styles.helperButton}
             onPress={showModel}

@@ -210,7 +210,7 @@ describe('deriveCapabilityPath', () => {
     expect(path.totals.evidencedModalities).toBe(3);
   });
 
-  test('offers a delayed return only after three days and not after maintenance', () => {
+  test('offers a return after three days and re-surfaces maintained skills at fourteen days', () => {
     const build = step(MANDARIN_CAFE_LESSON.steps, 'build_tea');
     const first = attempt(MANDARIN_CAFE_LESSON.id, build, {
       id: 1,
@@ -236,6 +236,17 @@ describe('deriveCapabilityPath', () => {
       }),
     ]);
     expect(findReturnCandidate(maintained, new Date('2026-12-12T11:00:00.000Z'))).toBeNull();
+    const maintenanceCandidate = findReturnCandidate(
+      maintained,
+      new Date('2026-12-19T10:30:00.000Z')
+    );
+    expect(maintenanceCandidate).toEqual(
+      expect.objectContaining({
+        lessonId: MANDARIN_CAFE_LESSON.id,
+        daysSince: 14,
+        maintenance: true,
+      })
+    );
   });
 
   test('recognition comes from successful Daily review cards, separate from production', () => {

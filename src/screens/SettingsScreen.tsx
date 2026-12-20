@@ -17,7 +17,7 @@ import { Card } from '../components/Card';
 import { Input } from '../components/Input';
 import { Modal } from '../components/Modal';
 import { Button } from '../components/Button';
-import { getAiEnabled, setAiEnabled, getApiKey, setApiKey, getDailyLanguage, setDailyLanguage, getNotificationsEnabled, setNotificationsEnabled, getNotificationHour, setNotificationHour, getNotificationMinute, setNotificationMinute, getDailyNewCardLimit, setDailyNewCardLimit } from '../utils/settings';
+import { getAiEnabled, setAiEnabled, getApiKey, setApiKey, getSpeechUploadsEnabled, setSpeechUploadsEnabled, getDailyLanguage, setDailyLanguage, getNotificationsEnabled, setNotificationsEnabled, getNotificationHour, setNotificationHour, getNotificationMinute, setNotificationMinute, getDailyNewCardLimit, setDailyNewCardLimit } from '../utils/settings';
 import { requestNotificationPermissions, scheduleDailyReminder, cancelDailyReminder } from '../utils/notifications';
 import { useTranslation } from '../i18n/TranslationContext';
 import { RootStackParamList, TabParamList } from '../navigation/AppNavigator';
@@ -32,6 +32,7 @@ export default function SettingsScreen() {
   const { t, language, setLanguage, availableLanguages } = useTranslation();
   const navigation = useNavigation<Nav>();
   const [aiEnabled, setAiEnabledLocal] = useState(false);
+  const [speechUploadsEnabled, setSpeechUploadsEnabledLocal] = useState(false);
   const [apiKey, setApiKeyLocal] = useState('');
   const [draftApiKey, setDraftApiKey] = useState('');
   const [apiKeyVisible, setApiKeyVisible] = useState(false);
@@ -46,6 +47,7 @@ export default function SettingsScreen() {
 
   useEffect(() => {
     getAiEnabled().then(setAiEnabledLocal);
+    getSpeechUploadsEnabled().then(setSpeechUploadsEnabledLocal);
     getApiKey().then((key) => {
       setApiKeyLocal(key);
       setDraftApiKey(key);
@@ -548,6 +550,37 @@ export default function SettingsScreen() {
                   <Ionicons name="chevron-forward" size={16} color={colors.border} />
                 </View>
               </TouchableOpacity>
+            )}
+            {aiEnabled && (
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: spacing.md,
+                  paddingTop: spacing.sm + 2,
+                  marginTop: spacing.xs,
+                  borderTopWidth: 1,
+                  borderTopColor: colors.border,
+                }}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.aiTitle}>{t('settings.speechUploadsTitle')}</Text>
+                  <Text style={[styles.aiDescription, { marginTop: spacing.xs }]}>
+                    {t('settings.speechUploadsDescription')}
+                  </Text>
+                </View>
+                <Switch
+                  value={speechUploadsEnabled}
+                  onValueChange={(value) => {
+                    setSpeechUploadsEnabledLocal(value);
+                    void setSpeechUploadsEnabled(value);
+                  }}
+                  accessibilityLabel={t('settings.speechUploadsTitle')}
+                  trackColor={{ false: colors.border, true: withAlpha(colors.primary, 0.4) }}
+                  thumbColor={speechUploadsEnabled ? colors.primary : colors.textSecondary}
+                />
+              </View>
             )}
           </View>
         </Card>

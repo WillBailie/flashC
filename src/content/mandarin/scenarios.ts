@@ -44,7 +44,16 @@ export interface ScenarioChoiceTurn extends ScenarioTurnBase {
   correctIndex: number;
 }
 
-export type ScenarioTurn = ScenarioTypedTurn | ScenarioChoiceTurn;
+export interface ScenarioVoiceTurn extends ScenarioTurnBase {
+  kind: 'voice';
+  targetPhraseKey: string;
+  acceptedAnswers: string[];
+}
+
+export type ScenarioTurn =
+  | ScenarioTypedTurn
+  | ScenarioChoiceTurn
+  | ScenarioVoiceTurn;
 
 export interface ScenarioMission {
   id: string;
@@ -146,6 +155,24 @@ export const MANDARIN_SCENARIOS: ScenarioMission[] = [
         feedback: 'You caught the choice. If you are taking it away, say 带走，谢谢。',
         evidence: { lessonId: 'zh-cafe-01', stepId: 'choose_here_or_to_go' },
       },
+      {
+        id: 'cafe-say-to-go',
+        kind: 'voice',
+        targetPhraseKey: 'to_go',
+        title: 'Say it out loud',
+        partner: {
+          hanzi: '您在这儿喝还是带走？',
+          pinyin: 'Nín zài zhèr hē háishì dài zǒu?',
+          english: 'For here or to go?',
+          audioKey: 'dialogue_here_or_to_go',
+        },
+        prompt: 'Answer out loud: you want it to go.',
+        hint: 'Start with 带走 (dài zǒu).',
+        acceptedAnswers: ['带走，谢谢。'],
+        modelAnswer: '带走，谢谢。',
+        feedback: 'You answered the follow-up aloud. 带走，谢谢。 is clear and polite.',
+        evidence: { lessonId: 'zh-cafe-01', stepId: 'speak_to_go', itemKey: 'to_go' },
+      },
     ],
   },
   {
@@ -228,6 +255,23 @@ export const MANDARIN_SCENARIOS: ScenarioMission[] = [
         feedback: 'You used the question yourself. That is a new conversation open.',
         evidence: { lessonId: 'zh-intro-01', stepId: 'build_where_from', itemKey: 'where_from' },
       },
+      {
+        id: 'intro-say-practice',
+        kind: 'voice',
+        targetPhraseKey: 'practice_chinese',
+        title: 'Say why you are here',
+        partner: {
+          hanzi: '你为什么要学中文？',
+          pinyin: 'Nǐ wèishénme yào xué Zhōngwén?',
+          english: 'Why are you learning Chinese?',
+        },
+        prompt: 'Say: “I want to practise Mandarin.”',
+        hint: 'Start with 我想 (wǒ xiǎng).',
+        acceptedAnswers: ['我想练习中文。'],
+        modelAnswer: '我想练习中文。',
+        feedback: 'You answered the surprise question aloud. That keeps the conversation going.',
+        evidence: { lessonId: 'zh-intro-01', stepId: 'speak_practice', itemKey: 'practice_chinese' },
+      },
     ],
   },
   {
@@ -304,6 +348,23 @@ export const MANDARIN_SCENARIOS: ScenarioMission[] = [
         modelAnswer: 'Go straight, then turn right.',
         feedback: 'You adapted. 右 (yòu) is right; the route is now straight, then right.',
         evidence: { lessonId: 'zh-transit-01', stepId: 'choose_turn' },
+      },
+      {
+        id: 'transit-say-thanks',
+        kind: 'voice',
+        targetPhraseKey: 'got_it_thanks',
+        title: 'Thank Chen',
+        partner: {
+          hanzi: '你明白了吗？',
+          pinyin: 'Nǐ míngbai le ma?',
+          english: 'Did you understand?',
+        },
+        prompt: 'Show you understood and thank Chen.',
+        hint: 'Start with 明白了 (míngbai le).',
+        acceptedAnswers: ['明白了，谢谢！'],
+        modelAnswer: '明白了，谢谢！',
+        feedback: 'You closed the exchange naturally and politely.',
+        evidence: { lessonId: 'zh-transit-01', stepId: 'speak_got_it', itemKey: 'got_it_thanks' },
       },
     ],
   },

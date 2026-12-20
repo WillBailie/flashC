@@ -21,6 +21,7 @@ export type {
   ScenarioProvenance,
   ScenarioTurn,
   ScenarioTypedTurn,
+  ScenarioVoiceTurn,
 } from './scenarios';
 export {
   DEFAULT_MANDARIN_GOAL_ID,

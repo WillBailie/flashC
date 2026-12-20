@@ -13,7 +13,11 @@ import {
   getLessonSteps,
 } from '../../content/lessonTypes';
 import { completeMandarinLesson, ensureMandarinCards } from '../mandarinPack';
-import { getMandarinStretch, getMandarinTodayPlan } from '../mandarinPlan';
+import {
+  MAINTENANCE_INTERVAL_DAYS,
+  getMandarinStretch,
+  getMandarinTodayPlan,
+} from '../mandarinPlan';
 import { getCapabilityPath } from '../capabilityEngine';
 
 const lesson = MANDARIN_CAFE_LESSON;
@@ -359,5 +363,16 @@ describe('Mandarin pack service', () => {
     );
     const afterReturn = await getMandarinTodayPlan(future);
     expect(afterReturn.kind).toBe('done');
+
+    const maintenanceAt = new Date(
+      future.getTime() + (MAINTENANCE_INTERVAL_DAYS + 1) * 24 * 60 * 60 * 1000
+    );
+    const refreshPlan = await getMandarinTodayPlan(maintenanceAt);
+    expect(refreshPlan.kind).toBe('return');
+    if (refreshPlan.kind === 'return') {
+      expect(refreshPlan.canDoId).toBe('order_drink');
+      expect(refreshPlan.modality).toBe('writing');
+      expect(refreshPlan.reason).toMatch(/refresh/i);
+    }
   });
 });
