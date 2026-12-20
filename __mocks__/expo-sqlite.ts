@@ -193,6 +193,15 @@ class MockDatabase {
         tables[name] = { columns: parseColumns(colStr), rows: [], autoIncrement: 1 };
       }
     }
+    const alterMatches = sql.matchAll(/ALTER TABLE (\w+) ADD COLUMN (\w+) ([^;\n]+)/gi);
+    for (const match of alterMatches) {
+      const table = getOrCreateTable(match[1]);
+      const columnName = match[2];
+      if (table.columns.some((column) => column.name === columnName)) continue;
+      const [column] = parseColumns(`${columnName} ${match[3]}`);
+      if (column) table.columns.push(column);
+      for (const row of table.rows) applyDefaults(table, row);
+    }
     return Promise.resolve();
   }
 
@@ -323,6 +332,14 @@ class MockDatabase {
   }
 
   getAllAsync<T>(sql: string, params: any[] = []): Promise<T[]> {
+    const pragmaMatch = sql.match(/PRAGMA table_info\((\w+)\)/i);
+    if (pragmaMatch) {
+      const table = tables[pragmaMatch[1]];
+      return Promise.resolve(
+        (table?.columns ?? []).map((column) => ({ name: column.name })) as T[]
+      );
+    }
+
     const isJoin = /INNER JOIN/i.test(sql);
 
     if (isJoin) {

@@ -9,7 +9,7 @@ jest.mock('../../storage/database', () => ({
   getTemplateFields: jest.fn(),
 }));
 
-import { buildDailyWordsPrompt, dedupAndRank, generateDailyWords } from '../dailyWords';
+import { buildDailyWordsPrompt, dedupAndRank, generateDailyWords, normalizeWordText } from '../dailyWords';
 import { DailyWord, AnchorCard, TemplateField } from '../../models/types';
 import { callDeepSeek } from '../ai';
 import { getAnchorCards, getAllFrontTextsByLanguage, getAvgIntervalByLanguage, getTemplateFields } from '../../storage/database';
@@ -161,6 +161,20 @@ describe('dedupAndRank', () => {
     expect(result[4].front).toBe('e'); // diff 2, higher complexity
   });
 
+  test('deduplicates within the candidate batch and ignores surrounding punctuation', () => {
+    const candidates: DailyWord[] = [
+      { front: 'bonjour !', back: 'hello', complexity: 1, fields: {} },
+      { front: ' BONJOUR ', back: 'hello again', complexity: 2, fields: {} },
+      { front: 'merci…', back: 'thanks', complexity: 1, fields: {} },
+      { front: '   ', back: 'blank', complexity: 1, fields: {} },
+    ];
+    expect(dedupAndRank(candidates, [], 2).map((word) => word.front)).toEqual([
+      'bonjour !',
+      'merci…',
+    ]);
+    expect(normalizeWordText('  Héllo,  WORLD! ')).toBe('héllo, world');
+  });
+
   test('sorts by fit score then complexity ascending on tie', () => {
     const candidates: DailyWord[] = [
       { front: 'a', back: 'a', complexity: 5, fields: { Front: 'a', Back: 'a' } },
@@ -249,5 +263,23 @@ describe('generateDailyWords', () => {
     expect(result![0].fields['汉字']).toBe('你好');
     expect(result![0].front).toBe('你好');
     expect(result![0].back).toBe('hello');
+  });
+
+  test('excludes words suggested on earlier days and sends them to the model as avoid terms', async () => {
+    mockedGetAnchorCards.mockResolvedValue([]);
+    mockedGetAllFrontTexts.mockResolvedValue([]);
+    mockedGetAvgInterval.mockResolvedValue(0);
+    mockedCallDeepSeek.mockResolvedValue(JSON.stringify({
+      words: [
+        { front: 'salut', back: 'hi', complexity: 1 },
+        { front: 'merci', back: 'thanks', complexity: 1 },
+        { front: 'pardon', back: 'sorry', complexity: 1 },
+      ],
+    }));
+
+    const result = await generateDailyWords('French', 'sk-test', undefined, ['salut']);
+    expect(result!.map((word) => word.front)).toEqual(['merci', 'pardon']);
+    const userPrompt = mockedCallDeepSeek.mock.calls[0][2];
+    expect(userPrompt).toContain('previously suggested words: salut');
   });
 });

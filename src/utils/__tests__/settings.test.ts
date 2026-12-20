@@ -1,5 +1,5 @@
 import * as FileSystem from 'expo-file-system/legacy';
-import { getReverseMode, setReverseMode, clearSettingsCache, getAiEnabled, setAiEnabled, getApiKey, setApiKey, getAppLanguage, setAppLanguage, getDailyLanguage, setDailyLanguage, getDailyWordsData, setDailyWordsData, clearDailyWords, getNotificationsEnabled, setNotificationsEnabled, getNotificationHour, setNotificationHour, getNotificationMinute, setNotificationMinute, getDailyTemplateId, setDailyTemplateId, getDailyNewCardLimit, setDailyNewCardLimit } from '../settings';
+import { getReverseMode, setReverseMode, clearSettingsCache, getAiEnabled, setAiEnabled, getApiKey, setApiKey, getAppLanguage, setAppLanguage, getDailyLanguage, setDailyLanguage, getDailyWordsData, setDailyWordsData, clearDailyWords, getDailyWordHistory, addDailyWordsToHistory, getNotificationsEnabled, setNotificationsEnabled, getNotificationHour, setNotificationHour, getNotificationMinute, setNotificationMinute, getDailyTemplateId, setDailyTemplateId, getDailyNewCardLimit, setDailyNewCardLimit } from '../settings';
 import { DailyWord } from '../../models/types';
 
 jest.mock('expo-file-system/legacy', () => ({
@@ -42,7 +42,7 @@ describe('settings', () => {
       await setReverseMode(true);
       expect(mockedFs.writeAsStringAsync).toHaveBeenCalledWith(
         '/mock/documents/settings.json',
-        JSON.stringify({ reverseMode: true, aiEnabled: false, apiKey: '', appLanguage: 'en', themeMode: 'system', dailyLanguage: '', dailyWordsDate: '', dailyWords: [], notificationsEnabled: false, notificationHour: 9, notificationMinute: 0, dailyTemplateId: null, dailyNewCardLimit: 10 })
+        JSON.stringify({ reverseMode: true, aiEnabled: false, apiKey: '', appLanguage: 'en', themeMode: 'system', dailyLanguage: '', dailyWordsDate: '', dailyWords: [], dailyWordHistory: [], notificationsEnabled: false, notificationHour: 9, notificationMinute: 0, dailyTemplateId: null, dailyNewCardLimit: 10 })
       );
     });
 
@@ -51,7 +51,7 @@ describe('settings', () => {
       await setReverseMode(false);
       expect(mockedFs.writeAsStringAsync).toHaveBeenCalledWith(
         '/mock/documents/settings.json',
-        JSON.stringify({ reverseMode: false, aiEnabled: false, apiKey: '', appLanguage: 'en', themeMode: 'system', dailyLanguage: '', dailyWordsDate: '', dailyWords: [], notificationsEnabled: false, notificationHour: 9, notificationMinute: 0, dailyTemplateId: null, dailyNewCardLimit: 10 })
+        JSON.stringify({ reverseMode: false, aiEnabled: false, apiKey: '', appLanguage: 'en', themeMode: 'system', dailyLanguage: '', dailyWordsDate: '', dailyWords: [], dailyWordHistory: [], notificationsEnabled: false, notificationHour: 9, notificationMinute: 0, dailyTemplateId: null, dailyNewCardLimit: 10 })
       );
     });
 
@@ -62,7 +62,7 @@ describe('settings', () => {
       await setReverseMode(false);
       expect(mockedFs.writeAsStringAsync).toHaveBeenCalledWith(
         '/mock/documents/settings.json',
-        JSON.stringify({ reverseMode: false, aiEnabled: false, apiKey: '', appLanguage: 'en', themeMode: 'system', dailyLanguage: '', dailyWordsDate: '', dailyWords: [], notificationsEnabled: false, notificationHour: 9, notificationMinute: 0, dailyTemplateId: null, dailyNewCardLimit: 10, futureSetting: 'keep' })
+        JSON.stringify({ reverseMode: false, aiEnabled: false, apiKey: '', appLanguage: 'en', themeMode: 'system', dailyLanguage: '', dailyWordsDate: '', dailyWords: [], dailyWordHistory: [], notificationsEnabled: false, notificationHour: 9, notificationMinute: 0, dailyTemplateId: null, dailyNewCardLimit: 10, futureSetting: 'keep' })
       );
     });
 
@@ -230,6 +230,20 @@ describe('settings', () => {
 
       await setDailyNewCardLimit(999);
       expect(await getDailyNewCardLimit()).toBe(100);
+    });
+  });
+
+  describe('daily word history', () => {
+    test('returns an empty history by default', async () => {
+      mockedFs.readAsStringAsync.mockRejectedValue(new Error('ENOENT'));
+      expect(await getDailyWordHistory()).toEqual([]);
+    });
+
+    test('keeps unique suggestions case-insensitively across days', async () => {
+      mockedFs.readAsStringAsync.mockResolvedValue('{}');
+      await addDailyWordsToHistory(['Salut', 'Merci']);
+      await addDailyWordsToHistory(['salut', 'Pardon', '  ']);
+      expect(await getDailyWordHistory()).toEqual(['Salut', 'Merci', 'Pardon']);
     });
   });
 });

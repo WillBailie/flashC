@@ -20,6 +20,22 @@ export interface AdvanceResult {
 }
 
 /**
+ * Releases held Again cards only once their durable due timestamp has passed.
+ */
+export function splitDueRelearningCards<T extends { next_review_date: string }>(
+  cards: readonly T[],
+  nowMs: number
+): { due: T[]; waiting: T[] } {
+  const due: T[] = [];
+  const waiting: T[] = [];
+  for (const card of cards) {
+    if (new Date(card.next_review_date).getTime() <= nowMs) due.push(card);
+    else waiting.push(card);
+  }
+  return { due, waiting };
+}
+
+/**
  * Returns the in-memory card after a rating. This must be used before
  * re-queueing an Again card so a later rating in the same session sees the
  * post-lapse schedule rather than the stale pre-lapse one.
@@ -34,6 +50,9 @@ export function applySchedulingResult(
     ease_factor: result.easeFactor,
     interval: result.interval,
     repetitions: result.repetitions,
+    learning_step: result.learningStep,
+    lapses: result.lapses,
+    leeched: result.leeched,
     next_review_date: result.nextReviewDate,
     last_review_date: reviewedAt,
   };
@@ -98,13 +117,13 @@ export function advanceOnRate(
   const { cards, currentIndex, isFlipped, stats } = snapshot;
 
   if (quality === 0) {
-    const newCards = [...cards];
-    const [card] = newCards.splice(currentIndex, 1);
-    newCards.push(card);
-    const wasLast = currentIndex >= cards.length - 1;
+    // Again is scheduled for a future relearning timestamp and held outside
+    // the active queue. Re-inserting it immediately would defeat the timeout.
+    const remaining = cards.filter((_, index) => index !== currentIndex);
+    const nextIndex = currentIndex < remaining.length ? currentIndex : 0;
     return {
-      cards: newCards,
-      currentIndex: wasLast ? 0 : currentIndex,
+      cards: remaining,
+      currentIndex: nextIndex,
       isFlipped: false,
       stats,
       isComplete: false,

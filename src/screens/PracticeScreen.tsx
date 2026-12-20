@@ -32,6 +32,7 @@ import {
   CardWithReview,
 } from '../storage/database';
 import { previewAllRatings, previewRating, RATING_QUALITY } from '../utils/ratings';
+import { SM2Result } from '../utils/spacedRepetition';
 import { applyReverseSwap, applyReverseTextSwap } from '../utils/reverseSwap';
 import { generateExample } from '../utils/ai';
 import { getAiEnabled, getApiKey, getDailyNewCardLimit, getDailyWordsData } from '../utils/settings';
@@ -43,6 +44,7 @@ import {
   advanceOnSwipeRight,
   advanceOnRate,
   applySchedulingResult,
+  splitDueRelearningCards,
 } from '../utils/practiceSession';
 import { toLocalDateKey } from '../utils/dates';
 
@@ -52,9 +54,31 @@ function createSessionId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function formatCountdown(milliseconds: number): string {
+  const totalSeconds = Math.max(0, Math.ceil(milliseconds / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = String(totalSeconds % 60).padStart(2, '0');
+  return `${minutes}:${seconds}`;
+}
+
+function formatScheduledInterval(
+  t: (key: string, params?: Record<string, string>) => string,
+  result: SM2Result | null | undefined
+): string {
+  if (!result) return '';
+  if (result.learningStep > 0 && result.interval === 0) {
+    const dueAt = new Date(result.nextReviewDate).getTime();
+    const minutes = Math.max(1, Math.round((dueAt - Date.now()) / 60000));
+    return t('practice.intervalMinutes', { count: String(minutes) });
+  }
+  return t('practice.intervalDays', { count: String(result.interval) });
+}
+
 export default function PracticeScreen({ navigation, route }: Props) {
   const { deckId, deckName, mode = 'daily', cardCount, reverse } = route.params;
   const [cards, setCards] = useState<CardWithReview[]>([]);
+  const [relearningCards, setRelearningCards] = useState<CardWithReview[]>([]);
+  const [relearningClock, setRelearningClock] = useState(Date.now());
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
   const [sessionComplete, setSessionComplete] = useState(false);
@@ -135,6 +159,8 @@ export default function PracticeScreen({ navigation, route }: Props) {
     sessionIdRef.current = createSessionId();
     cardShownAtRef.current = Date.now();
     setCards(practiceCards);
+    setRelearningCards([]);
+    setRelearningClock(Date.now());
     setCurrentIndex(0);
     setIsFlipped(false);
     setSessionComplete(false);
@@ -151,6 +177,42 @@ export default function PracticeScreen({ navigation, route }: Props) {
       });
     }
   }, [deckId, mode, cardCount]);
+
+  const nextRelearningAt = useMemo(
+    () =>
+      relearningCards.length > 0
+        ? Math.min(
+            ...relearningCards.map((card) => new Date(card.next_review_date).getTime())
+          )
+        : null,
+    [relearningCards]
+  );
+
+  useEffect(() => {
+    // Keep active cards stable while the learner is answering them. Once the
+    // active queue is empty, release any relearning cards whose time is due.
+    if (nextRelearningAt === null || cards.length > 0) return;
+    const wait = Math.max(0, nextRelearningAt - Date.now()) + 50;
+    const timer = setTimeout(() => {
+      const now = Date.now();
+      const { due } = splitDueRelearningCards(relearningCards, now);
+      if (due.length === 0) {
+        // Clock moved backwards or the timer fired a moment early; reschedule.
+        setRelearningCards((current) => [...current]);
+        return;
+      }
+      const dueIds = new Set(due.map((card) => card.id));
+      setCards(due);
+      setRelearningCards((current) => current.filter((card) => !dueIds.has(card.id)));
+    }, wait);
+    return () => clearTimeout(timer);
+  }, [nextRelearningAt, relearningCards, cards.length]);
+
+  useEffect(() => {
+    if (relearningCards.length === 0 || cards.length > 0) return;
+    const timer = setInterval(() => setRelearningClock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [relearningCards.length, cards.length]);
 
   const loadCurrentCardTemplate = useCallback(async (card: CardWithReview) => {
     if (card.template_id) {
@@ -208,7 +270,9 @@ export default function PracticeScreen({ navigation, route }: Props) {
 
   const ratingPreviews = useMemo(() => {
     const card = cards[currentIndex];
-    return card ? previewAllRatings(card) : null;
+    return card
+      ? previewAllRatings(card, { reviewedAt: new Date(), fuzzSeed: card.id })
+      : null;
   }, [cards, currentIndex]);
 
   const logFreeflowAttempt = useCallback((card: CardWithReview) => {
@@ -262,8 +326,11 @@ export default function PracticeScreen({ navigation, route }: Props) {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
     const quality = RATING_QUALITY[rating];
-    const next = previewRating(card, rating);
     const reviewedAt = new Date().toISOString();
+    const next = previewRating(card, rating, {
+      reviewedAt,
+      fuzzSeed: card.id,
+    });
     const durationMs = Math.max(0, Date.now() - cardShownAtRef.current);
 
     try {
@@ -298,8 +365,26 @@ export default function PracticeScreen({ navigation, route }: Props) {
       { cards: updatedCards, currentIndex, isFlipped: true, stats },
       quality
     );
-    setCards(result.cards);
-    setCurrentIndex(result.currentIndex);
+    if (quality === 0) {
+      setRelearningClock(Date.now());
+      setRelearningCards((current) =>
+        current.some((item) => item.id === updatedCard.id)
+          ? current.map((item) => (item.id === updatedCard.id ? updatedCard : item))
+          : [...current, updatedCard]
+      );
+    }
+    const hasPendingRelearning =
+      quality === 0 || relearningCards.length > 0;
+    let nextIndex = result.currentIndex;
+    if (result.isComplete && hasPendingRelearning) {
+      // Do not celebrate a finished session while a failed card is still
+      // waiting for its timed relearning slot.
+      setCards([]);
+      nextIndex = 0;
+    } else {
+      setCards(result.cards);
+    }
+    setCurrentIndex(nextIndex);
     setIsFlipped(result.isFlipped);
     setStats(result.stats);
     setExampleSentence('');
@@ -308,10 +393,10 @@ export default function PracticeScreen({ navigation, route }: Props) {
     ratingLockRef.current = false;
     setRatingInFlight(false);
 
-    if (result.isComplete) {
+    if (result.isComplete && !hasPendingRelearning) {
       finishSession();
     }
-  }, [cards, currentIndex, stats, t, finishSession]);
+  }, [cards, currentIndex, stats, t, finishSession, relearningCards.length]);
 
   const handleSwipeLeft = () => {
     if (!isFlipped || ratingLockRef.current) return;
@@ -542,6 +627,18 @@ export default function PracticeScreen({ navigation, route }: Props) {
       backgroundColor: colors.border,
       marginVertical: spacing.md,
     },
+    leechNotice: {
+      marginHorizontal: spacing.lg,
+      marginBottom: spacing.sm,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderRadius: borderRadius.md,
+      backgroundColor: withAlpha(colors.warning, 0.14),
+      color: colors.warning,
+      fontSize: typography.fontSize.xs,
+      fontWeight: typography.fontWeight.semibold,
+      textAlign: 'center',
+    },
   }), [colors, insets]);
 
   if (sessionComplete) {
@@ -634,6 +731,42 @@ export default function PracticeScreen({ navigation, route }: Props) {
     );
   }
 
+  if (cards.length === 0 && nextRelearningAt !== null) {
+    const remaining = Math.max(0, nextRelearningAt - relearningClock);
+    return (
+      <View style={styles.container}>
+        <View style={styles.floatingHeader}>
+          <TouchableOpacity
+            style={styles.floatingBackButton}
+            onPress={() => navigation.goBack()}
+            accessibilityRole="button"
+            accessibilityLabel={t('a11y.goBack')}
+          >
+            <Ionicons name="chevron-back" size={24} color={colors.text} />
+          </TouchableOpacity>
+          <View style={styles.floatingPill}>
+            <View style={styles.floatingPillInner}>
+              <Text style={styles.floatingPillText} numberOfLines={2}>{title}</Text>
+            </View>
+          </View>
+          <View style={styles.floatingSpacer} />
+        </View>
+        <View style={styles.completeContainer}>
+          <View style={styles.completeIconWrap}>
+            <Ionicons name="time-outline" size={52} color={colors.warning} />
+          </View>
+          <Text style={styles.completeTitle}>{t('practice.relearningTitle')}</Text>
+          <Text style={styles.completeStat}>
+            {t('practice.relearningIn', { time: formatCountdown(remaining) })}
+          </Text>
+          <Text style={styles.completeSubtitle}>
+            {t('practice.relearningSubtitle')}
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
   if (cards.length === 0) {
     return (
       <View style={styles.container}>
@@ -703,6 +836,10 @@ export default function PracticeScreen({ navigation, route }: Props) {
         </Animated.View>
       </Animated.View>
 
+      {currentCard?.leeched && (
+        <Text style={styles.leechNotice}>{t('practice.leechNotice')}</Text>
+      )}
+
       {aiEnabled && deckLanguage !== '' && apiKey !== '' && (
         <TouchableOpacity
           style={styles.generateButton}
@@ -751,7 +888,9 @@ export default function PracticeScreen({ navigation, route }: Props) {
                 accessibilityLabel={t('a11y.rateAgain')}
               >
                 <Text style={styles.rateButtonText}>{t('practice.again')}</Text>
-                <Text style={styles.rateInterval}>{t('practice.intervalAgainRetry')}</Text>
+                <Text style={styles.rateInterval}>
+                  {formatScheduledInterval(t, ratingPreviews?.again)}
+                </Text>
               </Pressable>
             </Animated.View>
             <Animated.View style={[hardAnimatedStyle, { flex: 1 }]}>
@@ -771,7 +910,7 @@ export default function PracticeScreen({ navigation, route }: Props) {
               >
                 <Text style={styles.rateButtonText}>{t('practice.hard')}</Text>
                 <Text style={styles.rateInterval}>
-                  {t('practice.intervalDays', { count: String(ratingPreviews?.hard.interval ?? '') })}
+                  {formatScheduledInterval(t, ratingPreviews?.hard)}
                 </Text>
               </Pressable>
             </Animated.View>
@@ -792,7 +931,7 @@ export default function PracticeScreen({ navigation, route }: Props) {
               >
                 <Text style={styles.rateButtonText}>{t('practice.good')}</Text>
                 <Text style={styles.rateInterval}>
-                  {t('practice.intervalDays', { count: String(ratingPreviews?.good.interval ?? '') })}
+                  {formatScheduledInterval(t, ratingPreviews?.good)}
                 </Text>
               </Pressable>
             </Animated.View>
@@ -813,7 +952,7 @@ export default function PracticeScreen({ navigation, route }: Props) {
               >
                 <Text style={styles.rateButtonText}>{t('practice.easy')}</Text>
                 <Text style={styles.rateInterval}>
-                  {t('practice.intervalDays', { count: String(ratingPreviews?.easy.interval ?? '') })}
+                  {formatScheduledInterval(t, ratingPreviews?.easy)}
                 </Text>
               </Pressable>
             </Animated.View>

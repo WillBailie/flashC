@@ -96,9 +96,9 @@ export default function StatsScreen() {
   const [refreshing, setRefreshing] = useState(false);
 
   const loadStats = useCallback(async () => {
-    const s = await getGlobalStats();
-    setStats(s);
     const limit = await getDailyNewCardLimit().catch(() => 10);
+    const s = await getGlobalStats(new Date(), limit);
+    setStats(s);
     const nextForecast = await getWorkloadForecast(limit).catch(() => null);
     setForecast(nextForecast);
   }, []);
@@ -263,6 +263,22 @@ export default function StatsScreen() {
           : '—',
         icon: 'trending-up' as const,
         color: colors.easy,
+      },
+    ],
+    [
+      {
+        label: t('settings.statsRecentRecall'),
+        value: stats.recentReviewCount > 0 && stats.recentSuccessRate !== null
+          ? `${Math.round(stats.recentSuccessRate * 100)}%`
+          : '—',
+        icon: 'pulse-outline' as const,
+        color: colors.primary,
+      },
+      {
+        label: t('settings.statsLeechCards'),
+        value: stats.leechedCards,
+        icon: 'warning-outline' as const,
+        color: stats.leechedCards > 0 ? colors.warning : colors.textSecondary,
       },
     ],
   ] as const;

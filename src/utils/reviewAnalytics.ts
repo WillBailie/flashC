@@ -15,7 +15,13 @@ export interface StudyAnalytics {
   longIntervalReviewCount: number;
   /** Share of those mature reviews that were successful; null when there is no data. */
   longIntervalSuccessRate: number | null;
+  /** Daily review attempts in the last 28 days, used to calibrate new-card admission. */
+  recentReviewCount: number;
+  /** Successful share of those recent daily attempts; null when there are none. */
+  recentSuccessRate: number | null;
 }
+
+const RECENT_REVIEW_WINDOW_DAYS = 28;
 
 export function computeStudyAnalytics(
   events: readonly ReviewEvent[],
@@ -64,6 +70,14 @@ export function computeStudyAnalytics(
     (event) => (event.quality ?? 0) >= 3
   ).length;
 
+  const recentCutoff = now.getTime() - RECENT_REVIEW_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+  const recentEvents = events.filter((event) => {
+    if (event.mode !== 'daily' || event.quality === null) return false;
+    const reviewedAt = new Date(event.reviewedAt).getTime();
+    return Number.isFinite(reviewedAt) && reviewedAt >= recentCutoff && reviewedAt <= now.getTime();
+  });
+  const recentSuccesses = recentEvents.filter((event) => (event.quality ?? 0) >= 3).length;
+
   return {
     streak,
     activeToday,
@@ -75,5 +89,8 @@ export function computeStudyAnalytics(
       longIntervalEvents.length > 0
         ? longIntervalSuccesses / longIntervalEvents.length
         : null,
+    recentReviewCount: recentEvents.length,
+    recentSuccessRate:
+      recentEvents.length > 0 ? recentSuccesses / recentEvents.length : null,
   };
 }

@@ -22,10 +22,12 @@ import {
   getLearnerProfile,
   getPackDeck,
   getPackItems,
+  getGlobalStats,
   setPackDeck,
   upsertPackItem,
 } from '../storage/database';
 import { previewRating } from '../utils/ratings';
+import { getDailyNewCardLimit } from '../utils/settings';
 
 export interface MandarinCards {
   deck: Deck;
@@ -106,22 +108,26 @@ export interface CompleteMandarinLessonResult {
   scheduledCount: number;
 }
 
-function buildLessonRatings(
+export function buildLessonRatings(
   lesson: LessonDefinition,
+  includedSteps: LessonDefinition['steps'],
   results: Record<string, LessonStepResult>
 ): Record<string, ReviewRating> {
   const ratings: Record<string, ReviewRating> = {};
-  for (const key of lesson.targetPhraseKeys) ratings[key] = 'hard';
-
-  for (const step of lesson.steps) {
+  const severity: Record<ReviewRating, number> = { easy: 0, good: 0, hard: 1, again: 2 };
+  for (const step of includedSteps) {
     if (step.kind === 'build' || step.kind === 'speak') {
       const result = results[step.id];
       if (!result) continue;
-      ratings[step.itemKey] = !result.correct
+      const rating: ReviewRating = !result.correct
         ? 'again'
         : result.usedSupport
           ? 'hard'
           : 'good';
+      const previous = ratings[step.itemKey];
+      if (!previous || severity[rating] > severity[previous]) {
+        ratings[step.itemKey] = rating;
+      }
     }
   }
   return ratings;
@@ -148,15 +154,25 @@ export async function completeMandarinLesson(
   const completedAt = new Date().toISOString();
 
   const { cards } = await ensureMandarinCards(lesson.id);
-  const ratings = buildLessonRatings(lesson, input.results);
+  const ratings = buildLessonRatings(lesson, includedSteps, input.results);
+  const dailyLimit = await getDailyNewCardLimit();
+  const stats = await getGlobalStats(new Date(completedAt), dailyLimit);
   const reviewUpdates = lesson.targetPhraseKeys.flatMap((phraseKey) => {
     const card = cards[phraseKey];
-    if (!card) return [];
-    const rating = ratings[phraseKey] ?? 'hard';
-    return [{ card, rating, next: previewRating(card, rating) }];
+    const rating = ratings[phraseKey];
+    // A dialogue or pattern reference is exposure, not demonstrated recall.
+    if (!card || !rating) return [];
+    return [{
+      card,
+      rating,
+      next: previewRating(card, rating, {
+        reviewedAt: completedAt,
+        fuzzSeed: card.id,
+      }),
+    }];
   });
 
-  await completeLessonTransaction({
+  const transaction = await completeLessonTransaction({
     sessionId: input.sessionId,
     lessonId: lesson.id,
     stepsCompleted: includedSteps.length,
@@ -170,9 +186,10 @@ export async function completeMandarinLesson(
       evidence: canDo.evidence,
     })),
     reviewUpdates,
+    maxNewCards: stats.plannedNewToday,
   });
 
-  return { outcomes, outcome, scheduledCount: reviewUpdates.length };
+  return { outcomes, outcome, scheduledCount: transaction.scheduledCount };
 }
 
 export async function getMandarinLessonCount(): Promise<number> {
