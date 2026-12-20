@@ -37,6 +37,9 @@ export interface Review {
   ease_factor: number;
   interval: number;
   repetitions: number;
+  learning_step: number;
+  lapses: number;
+  leeched: number;
   next_review_date: string;
   last_review_date: string | null;
 }
@@ -64,6 +67,12 @@ export interface ReviewEvent {
   easeFactorAfter: number | null;
   intervalAfter: number | null;
   repetitionsAfter: number | null;
+  learningStepBefore: number;
+  learningStepAfter: number | null;
+  lapsesBefore: number;
+  lapsesAfter: number | null;
+  leechedBefore: boolean;
+  leechedAfter: boolean | null;
   nextReviewAfter: string | null;
   sessionId: string | null;
   durationMs: number | null;

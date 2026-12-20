@@ -1,4 +1,4 @@
-import { advanceOnFlip, advanceOnSwipeLeft, advanceOnSwipeRight, advanceOnRate, applySchedulingResult, SessionSnapshot } from '../practiceSession';
+import { advanceOnFlip, advanceOnSwipeLeft, advanceOnSwipeRight, advanceOnRate, applySchedulingResult, SessionSnapshot, splitDueRelearningCards } from '../practiceSession';
 import { CardWithReview } from '../../storage/database';
 import { previewRating } from '../ratings';
 
@@ -7,6 +7,7 @@ function makeCard(id: number): CardWithReview {
     id, deck_id: 1, front_text: `front${id}`, back_text: `back${id}`,
     template_id: null, field_values: null, created_at: '', modified_at: '',
     ease_factor: 2.5, interval: 0, repetitions: 0,
+    learning_step: 0, lapses: 0, leeched: false,
     next_review_date: '', last_review_date: null,
   };
 }
@@ -131,17 +132,16 @@ describe('advanceOnRate', () => {
     expect(result.isComplete).toBe(false);
   });
 
-  test('quality=0 (Again): card re-spliced to end, index stays, stats NOT incremented', () => {
+  test('quality=0 (Again): card leaves the active queue and stats do not increment', () => {
     const result = advanceOnRate(snap({ isFlipped: true }), 0);
     expect(result.isFlipped).toBe(false);
     expect(result.currentIndex).toBe(0);
     expect(result.stats.reviewed).toBe(0);
     expect(result.isComplete).toBe(false);
-    expect(result.cards.length).toBe(2);
-    expect(result.cards[1].id).toBe(1); // card was moved to end
+    expect(result.cards.map((card) => card.id)).toEqual([2]);
   });
 
-  test('quality=0 on last card: re-splices, index wraps to 0, NOT complete', () => {
+  test('quality=0 on last card: index wraps to the next remaining card, NOT complete', () => {
     const result = advanceOnRate(
       snap({ isFlipped: true, currentIndex: 1 }),
       0
@@ -150,7 +150,7 @@ describe('advanceOnRate', () => {
     expect(result.currentIndex).toBe(0);
     expect(result.stats.reviewed).toBe(0);
     expect(result.isComplete).toBe(false);
-    expect(result.cards[1].id).toBe(2); // last card moved to end
+    expect(result.cards.map((card) => card.id)).toEqual([1]);
   });
 
   test('quality>0 on last card: complete', () => {
@@ -167,13 +167,13 @@ describe('advanceOnRate', () => {
     const result = advanceOnRate(singleSnap, 0);
     expect(result.currentIndex).toBe(0);
     expect(result.isComplete).toBe(false);
-    expect(result.cards.length).toBe(1);
+    expect(result.cards).toEqual([]);
   });
 
-  test('quality=0 re-splice preserves other cards order', () => {
+  test('quality=0 removes the failed card and preserves the others', () => {
     const s = snap({ cards: [makeCard(1), makeCard(2), makeCard(3)], currentIndex: 0, isFlipped: true });
     const result = advanceOnRate(s, 0);
-    expect(result.cards.map(c => c.id)).toEqual([2, 3, 1]);
+    expect(result.cards.map(c => c.id)).toEqual([2, 3]);
   });
 });
 
@@ -189,7 +189,8 @@ describe('Again (quality=0) card-identity swap — regression for flash bug', ()
    *  changes, React unmounts/remounts FlipCard, resetting rotation to 0
    *  instantly. These tests verify the invariant that makes the fix correct:
    *  after "Again", result.cards[result.currentIndex] MUST be a different
-   *  card than the one the user just rated. */
+   *  card than the one the user just rated. The failed card is held outside
+   *  the active queue until its timed relearning slot. */
 
   test('Again on first of 3 cards: index stays 0 but card is different', () => {
     const cards = [makeCard(10), makeCard(20), makeCard(30)];
@@ -202,7 +203,7 @@ describe('Again (quality=0) card-identity swap — regression for flash bug', ()
     expect(result.isFlipped).toBe(false);
     expect(result.cards[0].id).not.toBe(originalCard.id);
     expect(result.cards[0].id).toBe(20); // card 20 slid into position 0
-    expect(result.cards[2].id).toBe(10); // rated card moved to end
+    expect(result.cards.some((card) => card.id === 10)).toBe(false);
   });
 
   test('Again on middle of 3 cards: index stays 1 but card is different', () => {
@@ -216,6 +217,7 @@ describe('Again (quality=0) card-identity swap — regression for flash bug', ()
     expect(result.isFlipped).toBe(false);
     expect(result.cards[1].id).not.toBe(originalCard.id);
     expect(result.cards[1].id).toBe(30); // card 30 slid into position 1
+    expect(result.cards.some((card) => card.id === 20)).toBe(false);
   });
 
   test('Again on last card: index wraps to 0 and card is not the rated card', () => {
@@ -229,16 +231,38 @@ describe('Again (quality=0) card-identity swap — regression for flash bug', ()
     expect(result.isFlipped).toBe(false);
     expect(result.cards[0].id).not.toBe(originalCard.id);
     expect(result.cards[0].id).toBe(10);
+    expect(result.cards.some((card) => card.id === 30)).toBe(false);
   });
 
-  test('Again maintains correct card ordering after splice', () => {
+  test('Again removes only the failed card and preserves the others', () => {
     const cards = [makeCard(1), makeCard(2), makeCard(3), makeCard(4), makeCard(5)];
     const s = snap({ cards, currentIndex: 2, isFlipped: true });
 
     const result = advanceOnRate(s, 0);
 
     expect(result.currentIndex).toBe(2);
-    expect(result.cards.map(c => c.id)).toEqual([1, 2, 4, 5, 3]);
+    expect(result.cards.map(c => c.id)).toEqual([1, 2, 4, 5]);
+  });
+});
+
+describe('timed relearning release', () => {
+  const baseTime = new Date(2026, 11, 20, 9, 0, 0).getTime();
+  const learningCard = {
+    ...makeCard(99),
+    next_review_date: new Date(baseTime + 10 * 60 * 1000).toISOString(),
+    learning_step: 1,
+  };
+
+  test('holds a failed card before its due time', () => {
+    const result = splitDueRelearningCards([learningCard], baseTime + 9 * 60 * 1000);
+    expect(result.due).toEqual([]);
+    expect(result.waiting.map((card) => card.id)).toEqual([99]);
+  });
+
+  test('releases a failed card exactly when its relearn delay has elapsed', () => {
+    const result = splitDueRelearningCards([learningCard], baseTime + 10 * 60 * 1000);
+    expect(result.due.map((card) => card.id)).toEqual([99]);
+    expect(result.waiting).toEqual([]);
   });
 });
 
@@ -371,23 +395,29 @@ describe('Again then Good scheduling chain', () => {
     const reviewedAt = '2026-12-20T09:00:00.000Z';
     const again = previewRating(mature, 'again');
     const afterAgain = applySchedulingResult(mature, again, reviewedAt);
-    expect(afterAgain.interval).toBe(1);
+    expect(afterAgain.interval).toBe(0);
     expect(afterAgain.repetitions).toBe(0);
+    expect(afterAgain.learning_step).toBe(1);
+    expect(afterAgain.ease_factor).toBeCloseTo(2.3);
     expect(afterAgain.last_review_date).toBe(reviewedAt);
 
     const first = advanceOnRate(
       { cards: [afterAgain, makeCard(2)], currentIndex: 0, isFlipped: true, stats: { reviewed: 0 } },
       0
     );
-    const requeued = first.cards[first.cards.length - 1];
-    expect(requeued.id).toBe(10);
-    expect(requeued.interval).toBe(1);
+    expect(first.cards.map((card) => card.id)).toEqual([2]);
+    const heldForRelearning = afterAgain;
+    expect(heldForRelearning.interval).toBe(0);
+    expect(heldForRelearning.learning_step).toBe(1);
 
-    const goodAfterAgain = previewRating(requeued, 'good');
-    expect(goodAfterAgain.interval).toBe(1);
+    const goodAfterAgain = previewRating(heldForRelearning, 'good');
+    expect(goodAfterAgain.interval).toBe(2);
     expect(goodAfterAgain.repetitions).toBe(1);
+    expect(goodAfterAgain.learningStep).toBe(0);
+    expect(goodAfterAgain.lapses).toBe(1);
 
-    // The stale pre-lapse snapshot would have produced a 25-day interval.
+    // The stale pre-lapse snapshot would have produced a 25-day interval,
+    // bypassing the required relearning step entirely.
     expect(previewRating(mature, 'good').interval).toBe(25);
   });
 });

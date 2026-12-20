@@ -13,6 +13,7 @@ interface Settings {
   dailyLanguage: string;
   dailyWordsDate: string;
   dailyWords: DailyWord[];
+  dailyWordHistory: string[];
   notificationsEnabled: boolean;
   notificationHour: number;
   notificationMinute: number;
@@ -30,6 +31,7 @@ const DEFAULTS: Settings = {
   dailyLanguage: '',
   dailyWordsDate: '',
   dailyWords: [],
+  dailyWordHistory: [],
   notificationsEnabled: false,
   notificationHour: 9,
   notificationMinute: 0,
@@ -167,6 +169,32 @@ export async function clearDailyWords(): Promise<void> {
   const settings = await readSettings();
   settings.dailyWordsDate = '';
   settings.dailyWords = [];
+  await writeSettings(settings);
+}
+
+/**
+ * Words already offered by Daily Words, kept across days so a rejected or
+ * regenerated suggestion is not presented as new again. Capped to keep the
+ * settings file small.
+ */
+export async function getDailyWordHistory(): Promise<string[]> {
+  const settings = await readSettings();
+  return [...(settings.dailyWordHistory ?? [])];
+}
+
+export async function addDailyWordsToHistory(words: string[]): Promise<void> {
+  const settings = await readSettings();
+  const existing = settings.dailyWordHistory ?? [];
+  const seen = new Set(existing.map((word) => word.toLocaleLowerCase()));
+  const next = [...existing];
+  for (const word of words) {
+    const trimmed = word.trim();
+    const key = trimmed.toLocaleLowerCase();
+    if (!trimmed || seen.has(key)) continue;
+    seen.add(key);
+    next.push(trimmed);
+  }
+  settings.dailyWordHistory = next.slice(-500);
   await writeSettings(settings);
 }
 

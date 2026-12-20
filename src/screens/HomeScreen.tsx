@@ -13,7 +13,7 @@ import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useTheme, spacing, borderRadius, typography, withAlpha } from '../constants/theme';
 import { getGlobalStats, getStreak, importCards, createDeck, getAllDecks, getTemplateFields, getAllTemplates, type GlobalStats } from '../storage/database';
-import { getReverseMode, getDailyLanguage, getDailyWordsData, setDailyWordsData as persistDailyWordsData, clearDailyWords, getApiKey, getDailyTemplateId, setDailyTemplateId, getDailyNewCardLimit } from '../utils/settings';
+import { getReverseMode, getDailyLanguage, getDailyWordsData, setDailyWordsData as persistDailyWordsData, clearDailyWords, getApiKey, getDailyTemplateId, setDailyTemplateId, getDailyNewCardLimit, getDailyWordHistory, addDailyWordsToHistory } from '../utils/settings';
 import { generateDailyWords } from '../utils/dailyWords';
 import { DailyWord, Deck, Template, TemplateField } from '../models/types';
 import { Modal } from '../components/Modal';
@@ -50,6 +50,12 @@ const EMPTY_STATS: GlobalStats = {
   masteredCards: 0,
   longIntervalReviewCount: 0,
   longIntervalSuccessRate: null,
+  plannedNewToday: 0,
+  newAdmissionReason: 'no_new_cards',
+  duePressure: 0,
+  recentReviewCount: 0,
+  recentSuccessRate: null,
+  leechedCards: 0,
 };
 
 export default function HomeScreen({ navigation }: Props) {
@@ -57,7 +63,6 @@ export default function HomeScreen({ navigation }: Props) {
   const [freeflowModal, setFreeflowModal] = useState(false);
   const [freeflowCount, setFreeflowCount] = useState('10');
   const [streak, setStreak] = useState(0);
-  const [dailyNewCardLimit, setDailyNewCardLimitState] = useState(10);
   const [mandarinPlan, setMandarinPlan] = useState<MandarinTodayPlan | null>(null);
   const [reverseMode, setReverseModeState] = useState(false);
   const [dailyLanguage, setDailyLanguage] = useState('');
@@ -85,14 +90,21 @@ export default function HomeScreen({ navigation }: Props) {
   );
   const { t } = useTranslation();
   const { colors } = useTheme();
-  const newToday = Math.max(
-    0,
-    Math.min(
-      stats.newCards ?? 0,
-      dailyNewCardLimit - (stats.newCardsIntroducedToday ?? 0)
-    )
-  );
+  const newToday = stats.plannedNewToday ?? 0;
   const plannedToday = (stats.dueCards ?? 0) + newToday;
+  const newPacingNotice = useMemo(() => {
+    switch (stats.newAdmissionReason) {
+      case 'backlog_paused':
+        return t('home.newPacingBacklogPaused');
+      case 'backlog_throttled':
+        return t('home.newPacingBacklogThrottled');
+      case 'retention_paused':
+      case 'retention_reduced':
+        return t('home.newPacingRetention');
+      default:
+        return null;
+    }
+  }, [stats.newAdmissionReason, t]);
   // The Mandarin Today plan replaces the legacy AI Daily Words surface for
   // learners on that path. Wait for the first planner read so the legacy
   // surface never flashes underneath an active plan.
@@ -101,12 +113,11 @@ export default function HomeScreen({ navigation }: Props) {
 
   const loadStats = useCallback(async () => {
     try {
-      const s = await getGlobalStats();
+      const limit = await getDailyNewCardLimit().catch(() => 10);
+      const s = await getGlobalStats(new Date(), limit);
       setStats(s);
       const streakData = await getStreak();
       setStreak(streakData.streak);
-      const limit = await getDailyNewCardLimit().catch(() => 10);
-      setDailyNewCardLimitState(limit);
     } catch (error: unknown) {
       // Keep the rest of Home usable if the library stats cannot be read.
       console.warn(
@@ -234,8 +245,15 @@ export default function HomeScreen({ navigation }: Props) {
     const today = toLocalDateKey(new Date());
 
     try {
-      const words = await generateDailyWords(dailyLanguage, apiKey, templateId ?? undefined);
+      const history = await getDailyWordHistory();
+      const words = await generateDailyWords(
+        dailyLanguage,
+        apiKey,
+        templateId ?? undefined,
+        history
+      );
       if (words && words.length > 0) {
+        await addDailyWordsToHistory(words.map((word) => word.front));
         await persistDailyWordsData(today, words);
         setDailyWordsData({ date: today, words });
         setDailyModalVisible(true);
@@ -394,6 +412,7 @@ export default function HomeScreen({ navigation }: Props) {
               totalCards={stats.totalCards}
               reviewsToday={stats.reviewsToday}
               dailyReviewMode={dailyReviewMode}
+              admissionNotice={newPacingNotice}
               onDailyReview={() =>
                 navigation.navigate('Practice', { mode: 'daily', reverse: reverseMode })
               }

@@ -96,6 +96,12 @@ const baseStats = {
   masteredCards: 10,
   longIntervalReviewCount: 8,
   longIntervalSuccessRate: 0.875,
+  plannedNewToday: 5,
+  newAdmissionReason: 'available',
+  duePressure: 0.23,
+  recentReviewCount: 20,
+  recentSuccessRate: 0.9,
+  leechedCards: 1,
 };
 
 const lessonPlan: MandarinTodayPlan = {
@@ -270,6 +276,8 @@ describe('HomeScreen', () => {
       ...baseStats,
       dueCards: 7,
       newCards: 0,
+      plannedNewToday: 0,
+      newAdmissionReason: 'no_new_cards',
       newCardsIntroducedToday: 0,
       reviewsToday: 3,
     });
@@ -298,6 +306,8 @@ describe('HomeScreen', () => {
       ...baseStats,
       dueCards: 9,
       newCards: 0,
+      plannedNewToday: 0,
+      newAdmissionReason: 'no_new_cards',
       newCardsIntroducedToday: 0,
     });
     const screen = await renderHome();
@@ -318,10 +328,25 @@ describe('HomeScreen', () => {
       dueCards: 7,
       newCards: 5,
       newCardsIntroducedToday: 4,
+      plannedNewToday: 5,
+      newAdmissionReason: 'available',
     });
     const screen = await renderHome();
     expect(await screen.findByText('today.reviewTitle')).toBeTruthy();
     expect(await screen.findByText('home.moreInLibrary')).toBeTruthy();
     expect(screen.getByText('home.moreInLibrarySub')).toBeTruthy();
+  });
+
+  it('explains when the admission controller has throttled new words', async () => {
+    statsMock.mockResolvedValue({
+      ...baseStats,
+      plannedNewToday: 0,
+      newAdmissionReason: 'backlog_throttled',
+      duePressure: 1,
+    });
+    const screen = await renderHome();
+
+    expect(await screen.findByText('home.newPacingBacklogThrottled')).toBeTruthy();
+    expect(screen.getByText('home.dailyReviewDue:7')).toBeTruthy();
   });
 });

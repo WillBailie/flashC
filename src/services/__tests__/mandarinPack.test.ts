@@ -12,13 +12,14 @@ import {
   LessonStepResult,
   getLessonSteps,
 } from '../../content/lessonTypes';
-import { completeMandarinLesson, ensureMandarinCards } from '../mandarinPack';
+import { buildLessonRatings, completeMandarinLesson, ensureMandarinCards } from '../mandarinPack';
 import {
   MAINTENANCE_INTERVAL_DAYS,
   getMandarinStretch,
   getMandarinTodayPlan,
 } from '../mandarinPlan';
 import { getCapabilityPath } from '../capabilityEngine';
+import { setDailyNewCardLimit } from '../../utils/settings';
 
 const lesson = MANDARIN_CAFE_LESSON;
 
@@ -49,6 +50,9 @@ describe('Mandarin pack service', () => {
   beforeAll(async () => {
     await database.getDatabase();
     await saveProfile('first-trip-cafe');
+    // Keep this suite focused on evidence/scheduling, not the admission
+    // throttle; admission has dedicated tests elsewhere.
+    await setDailyNewCardLimit(100);
   });
 
   test('today plan puts the chosen goal first and offers a short fallback and stretch', async () => {
@@ -110,7 +114,18 @@ describe('Mandarin pack service', () => {
     expect(await database.getCardById(cards.hello.id)).not.toBeNull();
   });
 
-  test('completing the café lesson records evidence and schedules exactly its six cards', async () => {
+  test('short-path ratings include only scored build/speak targets that ran', () => {
+    const ratings = buildLessonRatings(
+      lesson,
+      getLessonSteps(lesson, 5),
+      independentResults(lesson)
+    );
+    expect(Object.keys(ratings).sort()).toEqual(['order_tea', 'to_go']);
+    expect(ratings.how_much).toBeUndefined();
+    expect(ratings.hello).toBeUndefined();
+  });
+
+  test('completing the café lesson records evidence and schedules only assessed targets', async () => {
     const sessionId = 'complete-test-1';
     await database.startLessonSession({
       id: sessionId,
@@ -127,7 +142,7 @@ describe('Mandarin pack service', () => {
     });
 
     expect(completion.outcome).toBe('independent');
-    expect(completion.scheduledCount).toBe(6);
+    expect(completion.scheduledCount).toBe(3);
     expect(completion.outcomes).toHaveLength(3);
     expect(completion.outcomes.every((item) => item.status === 'independent')).toBe(true);
 
@@ -143,16 +158,24 @@ describe('Mandarin pack service', () => {
 
     const items = await database.getPackItems(MANDARIN_PACK.id);
     expect(items).toHaveLength(6);
+    const assessedKeys = new Set(['order_tea', 'how_much', 'to_go']);
     for (const item of items) {
       const events = await database.getReviewEventsForCard(item.cardId);
-      expect(events).toHaveLength(1);
-      expect(events[0].sessionId).toBe(sessionId);
       const card = await database.getCardWithReviewById(item.cardId);
-      expect(card!.last_review_date).not.toBeNull();
-      expect(card!.repetitions).toBeGreaterThanOrEqual(1);
+      if (assessedKeys.has(item.itemKey)) {
+        expect(events).toHaveLength(1);
+        expect(events[0].sessionId).toBe(sessionId);
+        expect(card!.last_review_date).not.toBeNull();
+        expect(card!.repetitions).toBeGreaterThanOrEqual(1);
+      } else {
+        // Dialogue/pattern exposure without a scored build or speak step is
+        // deliberately not recorded as a successful recall.
+        expect(events).toHaveLength(0);
+        expect(card!.last_review_date).toBeNull();
+      }
     }
     expect((await database.getReviewEventsForCard(items.find((item) => item.itemKey === 'order_tea')!.cardId))[0].rating).toBe('good');
-    expect((await database.getReviewEventsForCard(items.find((item) => item.itemKey === 'hello')!.cardId))[0].rating).toBe('hard');
+    expect(await database.getReviewEventsForCard(items.find((item) => item.itemKey === 'hello')!.cardId)).toHaveLength(0);
 
     // A repeated completion call with the same session id is a no-op.
     const retried = await completeMandarinLesson({
@@ -161,10 +184,13 @@ describe('Mandarin pack service', () => {
       startedAtMs: Date.now() - 60_000,
       results,
     });
-    expect(retried.scheduledCount).toBe(6);
+    expect(retried.scheduledCount).toBe(0);
     expect(await database.getCanDoEvidence(sessionId)).toHaveLength(3);
+    const retriedAssessedKeys = new Set(['order_tea', 'how_much', 'to_go']);
     for (const item of items) {
-      expect(await database.getReviewEventsForCard(item.cardId)).toHaveLength(1);
+      expect(await database.getReviewEventsForCard(item.cardId)).toHaveLength(
+        retriedAssessedKeys.has(item.itemKey) ? 1 : 0
+      );
     }
 
     const nextPlan = await getMandarinTodayPlan();
@@ -283,7 +309,14 @@ describe('Mandarin pack service', () => {
         results: independentResults(nextLesson),
       });
       expect(completion.outcome).toBe('independent');
-      expect(completion.scheduledCount).toBe(6);
+      const assessedKeys = new Set(
+        getLessonSteps(nextLesson, 10).flatMap((step) =>
+          (step.kind === 'build' || step.kind === 'speak') && step.itemKey
+            ? [step.itemKey]
+            : []
+        )
+      );
+      expect(completion.scheduledCount).toBe(assessedKeys.size);
       expect(completion.outcomes).toHaveLength(nextLesson.canDos.length);
       expect(completion.outcomes.every((item) => item.status === 'independent')).toBe(true);
       const after = await database.getPackItems(MANDARIN_PACK.id);

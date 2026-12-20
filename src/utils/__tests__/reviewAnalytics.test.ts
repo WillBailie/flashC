@@ -98,4 +98,26 @@ describe('computeStudyAnalytics', () => {
     expect(analytics.longIntervalReviewCount).toBe(0);
     expect(analytics.longIntervalSuccessRate).toBeNull();
   });
+
+  test('recent recall is limited to the last 28 days and ignores freeflow', () => {
+    const old = new Date(NOW.getTime() - 40 * 24 * 60 * 60 * 1000).toISOString();
+    const analytics = computeStudyAnalytics(
+      [
+        makeEvent(1, { reviewedAt: '2026-12-20T09:00:00.000Z', quality: 4 }),
+        makeEvent(2, { reviewedAt: '2026-12-19T09:00:00.000Z', quality: 0, rating: 'again' }),
+        makeEvent(3, { reviewedAt: old, quality: 0, rating: 'again' }),
+        makeEvent(4, { mode: 'freeflow', quality: null, rating: null }),
+      ],
+      NOW
+    );
+
+    expect(analytics.recentReviewCount).toBe(2);
+    expect(analytics.recentSuccessRate).toBeCloseTo(0.5);
+  });
+
+  test('no recent daily reviews returns a null recent success rate', () => {
+    const analytics = computeStudyAnalytics([], NOW);
+    expect(analytics.recentReviewCount).toBe(0);
+    expect(analytics.recentSuccessRate).toBeNull();
+  });
 });

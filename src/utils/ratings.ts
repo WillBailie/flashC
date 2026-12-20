@@ -1,5 +1,12 @@
-import { Quality, ReviewRating } from '../models/types';
-import { calculateSM2, SM2Result } from './spacedRepetition';
+import { ReviewRating } from '../models/types';
+import {
+  RATING_QUALITY,
+  SchedulingOptions,
+  scheduleReview,
+  SM2Result,
+} from './spacedRepetition';
+
+export { RATING_QUALITY };
 
 export const REVIEW_RATINGS: readonly ReviewRating[] = [
   'again',
@@ -8,37 +15,47 @@ export const REVIEW_RATINGS: readonly ReviewRating[] = [
   'easy',
 ];
 
-/**
- * How the four user-facing ratings map onto the SM-2 quality scale.
- * Hard is a successful (but effortful) recall; only Again is a lapse.
- */
-export const RATING_QUALITY: Record<ReviewRating, Quality> = {
-  again: 0,
-  hard: 3,
-  good: 4,
-  easy: 5,
-};
-
+/** Shape shared by practice cards and the ratings preview API. */
 export interface RatingState {
   ease_factor: number;
   interval: number;
   repetitions: number;
+  learning_step?: number;
+  lapses?: number;
+  leeched?: boolean | number;
 }
 
-export function previewRating(state: RatingState, rating: ReviewRating): SM2Result {
-  return calculateSM2(
-    state.ease_factor,
-    state.interval,
-    state.repetitions,
-    RATING_QUALITY[rating]
+export function previewRating(
+  state: RatingState,
+  rating: ReviewRating,
+  options: SchedulingOptions = {}
+): SM2Result {
+  return scheduleReview(
+    {
+      easeFactor: state.ease_factor,
+      interval: state.interval,
+      repetitions: state.repetitions,
+      learningStep: state.learning_step,
+      lapses: state.lapses,
+      leeched: Boolean(state.leeched),
+    },
+    rating,
+    options
   );
 }
 
-export function previewAllRatings(state: RatingState): Record<ReviewRating, SM2Result> {
+export function previewAllRatings(
+  state: RatingState,
+  options: SchedulingOptions = {}
+): Record<ReviewRating, SM2Result> {
+  const sharedOptions: SchedulingOptions = {
+    ...options,
+    reviewedAt: options.reviewedAt ?? new Date(),
+  };
   return {
-    again: previewRating(state, 'again'),
-    hard: previewRating(state, 'hard'),
-    good: previewRating(state, 'good'),
-    easy: previewRating(state, 'easy'),
+    again: previewRating(state, 'again', sharedOptions),
+    hard: previewRating(state, 'hard', sharedOptions),
+    good: previewRating(state, 'good', sharedOptions),
+    easy: previewRating(state, 'easy', sharedOptions),
   };
 }

@@ -17,6 +17,7 @@ interface HomePracticeSectionProps {
   onOpenDecks: () => void;
   onOpenProgress: () => void;
   legacyAccessory?: React.ReactNode;
+  admissionNotice?: string | null;
 }
 
 export function HomePracticeSection({
@@ -29,6 +30,7 @@ export function HomePracticeSection({
   onOpenDecks,
   onOpenProgress,
   legacyAccessory,
+  admissionNotice,
 }: HomePracticeSectionProps) {
   const { colors, isDark } = useTheme();
   const { t } = useTranslation();
@@ -127,6 +129,19 @@ export function HomePracticeSection({
     footnoteText: {
       fontSize: typography.fontSize.xs,
       color: colors.textFaint,
+    },
+    pacingNote: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: spacing.xs,
+      marginTop: spacing.sm,
+      paddingHorizontal: spacing.md,
+    },
+    pacingNoteText: {
+      flex: 1,
+      fontSize: typography.fontSize.xs,
+      lineHeight: typography.fontSize.xs * typography.lineHeight.normal,
+      color: colors.textMuted,
     },
   }), [colors, isDark]);
 
@@ -239,6 +254,13 @@ export function HomePracticeSection({
           ) : null}
         </View>
       </View>
+
+      {admissionNotice ? (
+        <View style={styles.pacingNote}>
+          <Ionicons name="information-circle-outline" size={14} color={colors.textMuted} />
+          <Text style={styles.pacingNoteText}>{admissionNotice}</Text>
+        </View>
+      ) : null}
 
       {reviewsToday > 0 ? (
         <View style={styles.footnote}>

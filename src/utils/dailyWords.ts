@@ -78,11 +78,16 @@ export function dedupAndRank(
   knownWords: string[],
   targetLevel: number
 ): DailyWord[] {
-  const knownLower = new Set(knownWords.map((w) => w.toLowerCase().trim()));
+  const knownLower = new Set(knownWords.map(normalizeWordText));
+  const seenCandidates = new Set<string>();
 
   const deduped = candidates.filter((c) => {
-    const frontLower = c.front.toLowerCase().trim();
-    return !knownLower.has(frontLower);
+    const normalized = normalizeWordText(c.front);
+    if (!normalized || knownLower.has(normalized) || seenCandidates.has(normalized)) {
+      return false;
+    }
+    seenCandidates.add(normalized);
+    return true;
   });
 
   deduped.sort((a, b) => {
@@ -93,6 +98,22 @@ export function dedupAndRank(
   });
 
   return deduped;
+}
+
+/**
+ * Normalises harmless whitespace, width and surrounding punctuation while
+ * preserving accents and the actual spelling. This avoids "bonjour !" being
+ * treated as a new word when "bonjour" is already known.
+ */
+export function normalizeWordText(value: string): string {
+  return value
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^[\s.,!?;:¡¿"'“”‘’()[\]{}…。，！？；：、-]+/g, '')
+    .replace(/[\s.,!?;:¡¿"'“”‘’()[\]{}…。，！？；：、-]+$/g, '')
+    .trim();
 }
 
 function parseWordsResponse(rawText: string, templateFields?: TemplateField[]): DailyWord[] {
@@ -120,9 +141,9 @@ function parseWordsResponse(rawText: string, templateFields?: TemplateField[]): 
       fields,
       front,
       back,
-      complexity: Number(w.complexity) || 1,
+      complexity: Math.max(1, Math.min(5, Math.round(Number(w.complexity) || 1))),
     };
-  });
+  }).filter((word: DailyWord) => normalizeWordText(word.front).length > 0);
 }
 
 function computeTargetLevel(avgInterval: number): number {
@@ -134,7 +155,8 @@ function computeTargetLevel(avgInterval: number): number {
 export async function generateDailyWords(
   language: string,
   apiKey: string,
-  templateId?: number
+  templateId?: number,
+  previouslySuggested: string[] = []
 ): Promise<DailyWord[] | null> {
   if (!language || !apiKey) return null;
 
@@ -147,16 +169,22 @@ export async function generateDailyWords(
 
   const MAX_RETRIES = 2;
   let survivingWords: DailyWord[] = [];
-  const knownWords = await getAllFrontTextsByLanguage(language);
+  const knownWords = [
+    ...((await getAllFrontTextsByLanguage(language)) ?? []),
+    ...previouslySuggested,
+  ];
   const avgInterval = await getAvgIntervalByLanguage(language);
   const targetLevel = computeTargetLevel(avgInterval);
 
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
     const wordsToRequest = attempt === 0 ? 15 : 5 + survivingWords.length;
 
+    const avoidLine = previouslySuggested.length > 0
+      ? `\nDo not repeat any of these previously suggested words: ${previouslySuggested.slice(-100).join(', ')}.`
+      : '';
     const requestUser = attempt === 0
-      ? user
-      : `${user}\n\nPlease generate ${wordsToRequest} new words. Avoid previously suggested words.`;
+      ? `${user}${avoidLine}`
+      : `${user}${avoidLine}\n\nPlease generate ${wordsToRequest} new words.`;
 
     const rawText = await callDeepSeek(apiKey, system, requestUser, {
       maxTokens: 1024,
@@ -172,8 +200,8 @@ export async function generateDailyWords(
       if (attempt === 0) {
         survivingWords = ranked;
       } else {
-        const existingFronts = new Set(survivingWords.map((w) => w.front.toLowerCase()));
-        const newWords = ranked.filter((w) => !existingFronts.has(w.front.toLowerCase()));
+        const existingFronts = new Set(survivingWords.map((w) => normalizeWordText(w.front)));
+        const newWords = ranked.filter((w) => !existingFronts.has(normalizeWordText(w.front)));
         survivingWords = [...survivingWords, ...newWords];
       }
 

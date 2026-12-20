@@ -12,6 +12,9 @@ async function getCardState(cardId: number) {
     ease_factor: review.ease_factor,
     interval: review.interval,
     repetitions: review.repetitions,
+    learning_step: review.learning_step,
+    lapses: review.lapses,
+    leeched: Boolean(review.leeched),
     next_review_date: review.next_review_date,
     last_review_date: review.last_review_date,
   };
@@ -506,6 +509,9 @@ describe('Database Operations', () => {
       expect(c).toHaveProperty('ease_factor');
       expect(c).toHaveProperty('interval');
       expect(c).toHaveProperty('repetitions');
+      expect(c).toHaveProperty('learning_step');
+      expect(c).toHaveProperty('lapses');
+      expect(c).toHaveProperty('leeched');
       expect(c).toHaveProperty('next_review_date');
       expect(c).toHaveProperty('last_review_date');
     });
@@ -738,6 +744,7 @@ describe('Database Operations', () => {
         const avg = await database.getAvgIntervalByLanguage('Esperanto');
         expect(avg).toBe(0);
       });
+
     });
   });
 
@@ -919,24 +926,29 @@ describe('Database Operations', () => {
         });
 
         const afterAgain = await getCardState(card.id);
-        expect(afterAgain.interval).toBe(1);
+        expect(afterAgain.interval).toBe(0);
         expect(afterAgain.repetitions).toBe(0);
+        expect(afterAgain.learning_step).toBe(1);
+        expect(afterAgain.lapses).toBe(1);
 
         const good = previewRating(afterAgain, 'good');
-        expect(good.interval).toBe(1);
+        expect(good.interval).toBe(2);
         expect(good.repetitions).toBe(1);
         await database.recordDailyReview(afterAgain, 'good', good, {
           reviewedAt: new Date(Date.now() + 60_000).toISOString(),
         });
 
         const finalState = await getCardState(card.id);
-        expect(finalState.interval).toBe(1);
+        expect(finalState.interval).toBe(2);
         expect(finalState.repetitions).toBe(1);
+        expect(finalState.learning_step).toBe(0);
 
         const events = await database.getReviewEventsForCard(card.id);
         expect(events.map((event) => event.rating)).toEqual(['again', 'good']);
-        expect(events[1].intervalBefore).toBe(1);
+        expect(events[1].intervalBefore).toBe(0);
         expect(events[1].repetitionsBefore).toBe(0);
+        expect(events[1].learningStepBefore).toBe(1);
+        expect(events[1].learningStepAfter).toBe(0);
       } finally {
         await database.deleteDeck(deck.id);
       }
@@ -1059,6 +1071,108 @@ describe('Database Operations', () => {
       }
     });
 
+    test('a due relearning card is prioritized ahead of older ordinary reviews', async () => {
+      const deck = await database.createDeck('Relearning Priority Deck', '');
+      try {
+        const ordinary = await database.createCard(deck.id, 'ordinary', 'ORDINARY');
+        await database.updateReview(
+          ordinary.id,
+          2.5,
+          10,
+          5,
+          new Date(Date.now() - 60 * 60 * 1000).toISOString()
+        );
+
+        const relearning = await database.createCard(deck.id, 'relearn', 'RELEARN');
+        const now = new Date();
+        const reviewedAt = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
+        const state = await getCardState(relearning.id);
+        await database.recordDailyReview(
+          state,
+          'again',
+          previewRating(state, 'again', { reviewedAt }),
+          { reviewedAt }
+        );
+
+        const queue = await database.getCardsDueForReview(deck.id, {
+          includeNew: false,
+          now,
+        });
+        expect(queue.map((card) => card.id)).toEqual([relearning.id, ordinary.id]);
+        expect(queue[0].learning_step).toBe(1);
+      } finally {
+        await database.deleteDeck(deck.id);
+      }
+    });
+
+    test('a heavy due backlog throttles new cards and interleaves the admitted ones', async () => {
+      const deck = await database.createDeck('Adaptive Backlog Deck', '');
+      try {
+        const past = new Date(Date.now() - 60_000).toISOString();
+        for (let index = 0; index < 30; index += 1) {
+          const card = await database.createCard(deck.id, `due${index}`, `D${index}`);
+          await database.updateReview(card.id, 2.5, 10, 5, past);
+        }
+        for (let index = 0; index < 10; index += 1) {
+          await database.createCard(deck.id, `fresh${index}`, `N${index}`);
+        }
+        const now = new Date();
+        const queue = await database.getCardsDueForReview(deck.id, {
+          newCardLimit: 10,
+          now,
+        });
+        const fresh = queue.filter((card) => card.last_review_date === null);
+
+        expect(queue).toHaveLength(36);
+        expect(fresh).toHaveLength(6);
+        expect(queue.findIndex((card) => card.last_review_date === null)).toBeLessThan(30);
+        expect(new Set(queue.map((card) => card.id)).size).toBe(queue.length);
+      } finally {
+        await database.deleteDeck(deck.id);
+      }
+    });
+
+    test('lesson completion enforces an explicit new-card cap inside its transaction', async () => {
+      const deck = await database.createDeck('Lesson Cap Deck', '');
+      const sessionId = 'lesson-cap-session';
+      try {
+        const cards = [];
+        for (let index = 0; index < 3; index += 1) {
+          cards.push(await database.createCard(deck.id, `lesson${index}`, `L${index}`));
+        }
+        await database.startLessonSession({
+          id: sessionId,
+          lessonId: 'lesson-cap-test',
+          stepsTotal: 1,
+        });
+        const states = await Promise.all(cards.map((card) => getCardState(card.id)));
+        const reviewedAt = new Date().toISOString();
+        const result = await database.completeLessonTransaction({
+          sessionId,
+          lessonId: 'lesson-cap-test',
+          stepsCompleted: 1,
+          stepsTotal: 1,
+          outcome: 'independent',
+          durationMs: 1000,
+          completedAt: reviewedAt,
+          evidence: [],
+          reviewUpdates: states.map((card) => ({
+            card,
+            rating: 'good' as const,
+            next: previewRating(card, 'good', { reviewedAt }),
+          })),
+          maxNewCards: 2,
+        });
+
+        expect(result.scheduledCount).toBe(2);
+        const statesAfter = await Promise.all(cards.map((card) => getCardState(card.id)));
+        expect(statesAfter.filter((card) => card.last_review_date !== null)).toHaveLength(2);
+        expect(statesAfter.filter((card) => card.last_review_date === null)).toHaveLength(1);
+      } finally {
+        await database.deleteDeck(deck.id);
+      }
+    });
+
     test('forecast has seven days and reflects the remaining new-card budget', async () => {
       const deck = await database.createDeck('Forecast Deck', '');
       try {
@@ -1074,11 +1188,14 @@ describe('Database Operations', () => {
         expect(before.plannedNewToday).toBe(3);
         expect(before.days[0].plannedNew).toBe(3);
         expect(before.days[0].total).toBe(before.days[0].dueReviews + 3);
-        // Today's planned first reviews are scheduled for tomorrow by SM-2.
-        expect(before.days[1].dueReviews - baseline.days[1].dueReviews).toBe(3);
+        // Planned new cards are projected on a Good first interval (two days).
+        expect(before.days[2].projectedNewReviews).toBe(3);
+        expect(before.days[2].total - baseline.days[2].total).toBe(3);
         for (let i = 1; i < before.days.length; i++) {
           expect(before.days[i].plannedNew).toBe(0);
-          expect(before.days[i].total).toBe(before.days[i].dueReviews);
+          expect(before.days[i].total).toBe(
+            before.days[i].dueReviews + before.days[i].projectedNewReviews
+          );
         }
 
         const state = await getCardState((await database.getCardsByDeckId(deck.id))[0].id);
@@ -1089,8 +1206,9 @@ describe('Database Operations', () => {
         const after = await database.getWorkloadForecast(3, now);
         expect(after.plannedNewToday).toBe(2);
         expect(after.newCardsIntroducedToday).toBe(1);
-        // One projected card became a real scheduled review and two remain planned.
-        expect(after.days[1].dueReviews).toBe(before.days[1].dueReviews);
+        // One planned card became a real 2-day review and two remain projected.
+        expect(after.days[2].projectedNewReviews).toBe(2);
+        expect(after.days[2].dueReviews).toBeGreaterThanOrEqual(before.days[2].dueReviews);
       } finally {
         await database.deleteDeck(deck.id);
       }
@@ -1102,8 +1220,26 @@ describe('Database Operations', () => {
         'SELECT version FROM schema_migrations'
       );
       const versions = rows.map((row) => Number(row.version));
-      expect(versions).toEqual(expect.arrayContaining([1, 2]));
+      expect(versions).toEqual(expect.arrayContaining([1, 2, 3]));
       expect(Array.isArray(await database.getAllReviewEvents())).toBe(true);
+      const reviewColumns = (await db.getAllAsync<{ name: string }>('PRAGMA table_info(reviews)'))
+        .map((column) => column.name);
+      expect(reviewColumns).toEqual(
+        expect.arrayContaining(['learning_step', 'lapses', 'leeched'])
+      );
+      const eventColumns = (
+        await db.getAllAsync<{ name: string }>('PRAGMA table_info(review_events)')
+      ).map((column) => column.name);
+      expect(eventColumns).toEqual(
+        expect.arrayContaining([
+          'learning_step_before',
+          'learning_step_after',
+          'lapses_before',
+          'lapses_after',
+          'leeched_before',
+          'leeched_after',
+        ])
+      );
     });
   });
 });

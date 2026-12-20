@@ -14,6 +14,12 @@ import { RATING_QUALITY } from '../utils/ratings';
 import { computeStudyAnalytics, StudyAnalytics } from '../utils/reviewAnalytics';
 import { toLocalDateKey } from '../utils/dates';
 import {
+  computeNewCardAdmission,
+  interleaveNewCards,
+  NewCardAdmissionReason,
+  selectNewCardsForDay,
+} from '../utils/studyPlan';
+import {
   CanDoEvidence,
   CanDoEvidenceStatus,
   ComfortLevel,
@@ -50,6 +56,12 @@ interface ReviewEventRow {
   ease_factor_after: number | null;
   interval_after: number | null;
   repetitions_after: number | null;
+  learning_step_before: number;
+  learning_step_after: number | null;
+  lapses_before: number;
+  lapses_after: number | null;
+  leeched_before: number;
+  leeched_after: number | null;
   next_review_after: string | null;
   session_id: string | null;
   duration_ms: number | null;
@@ -308,9 +320,35 @@ async function migrateToV2(database: SQLite.SQLiteDatabase): Promise<void> {
   `);
 }
 
+async function migrateToV3(database: SQLite.SQLiteDatabase): Promise<void> {
+  const additions = [
+    { table: 'reviews', column: 'learning_step', definition: 'INTEGER NOT NULL DEFAULT 0' },
+    { table: 'reviews', column: 'lapses', definition: 'INTEGER NOT NULL DEFAULT 0' },
+    { table: 'reviews', column: 'leeched', definition: 'INTEGER NOT NULL DEFAULT 0' },
+    { table: 'review_events', column: 'learning_step_before', definition: 'INTEGER NOT NULL DEFAULT 0' },
+    { table: 'review_events', column: 'learning_step_after', definition: 'INTEGER' },
+    { table: 'review_events', column: 'lapses_before', definition: 'INTEGER NOT NULL DEFAULT 0' },
+    { table: 'review_events', column: 'lapses_after', definition: 'INTEGER' },
+    { table: 'review_events', column: 'leeched_before', definition: 'INTEGER NOT NULL DEFAULT 0' },
+    { table: 'review_events', column: 'leeched_after', definition: 'INTEGER' },
+  ];
+  for (const addition of additions) {
+    const columns = await database.getAllAsync<{ name: string }>(
+      `PRAGMA table_info(${addition.table})`
+    );
+    if (columns.some((column) => column.name === addition.column)) continue;
+    // Let genuine I/O, locking, or SQL errors fail the migration before its
+    // version is recorded. Swallowing them would permanently skip v3.
+    await database.execAsync(
+      `ALTER TABLE ${addition.table} ADD COLUMN ${addition.column} ${addition.definition}`
+    );
+  }
+}
+
 const MIGRATIONS: Migration[] = [
   { version: 1, up: migrateToV1 },
   { version: 2, up: migrateToV2 },
+  { version: 3, up: migrateToV3 },
 ];
 
 async function runMigrations(database: SQLite.SQLiteDatabase): Promise<void> {
@@ -520,6 +558,12 @@ export async function updateCard(
     `UPDATE cards SET front_text = ?, back_text = ?, template_id = ?, field_values = ?, modified_at = ? WHERE id = ?`,
     [frontText, backText, tid, fv, now, id]
   );
+  // Editing is the recommended response to a leech. Give the rewritten cue a
+  // fresh start while keeping the historical lapse events untouched.
+  await database.runAsync(
+    'UPDATE reviews SET lapses = 0, leeched = 0 WHERE card_id = ?',
+    [id]
+  );
 }
 
 export async function deleteCard(id: number): Promise<void> {
@@ -579,8 +623,22 @@ export interface CardWithReview extends Card {
   ease_factor: number;
   interval: number;
   repetitions: number;
+  learning_step: number;
+  lapses: number;
+  leeched: boolean;
   next_review_date: string;
   last_review_date: string | null;
+}
+
+function mapCardWithReview<T extends Omit<CardWithReview, 'leeched'> & { leeched: boolean | number }>(
+  row: T
+): CardWithReview {
+  return {
+    ...row,
+    learning_step: row.learning_step ?? 0,
+    lapses: row.lapses ?? 0,
+    leeched: Boolean(row.leeched),
+  };
 }
 
 async function getCardsWithReview(deckId?: number): Promise<CardWithReview[]> {
@@ -601,6 +659,9 @@ async function getCardsWithReview(deckId?: number): Promise<CardWithReview[]> {
       ease_factor: review?.ease_factor ?? 2.5,
       interval: review?.interval ?? 0,
       repetitions: review?.repetitions ?? 0,
+      learning_step: review?.learning_step ?? 0,
+      lapses: review?.lapses ?? 0,
+      leeched: Boolean(review?.leeched),
       next_review_date: review?.next_review_date ?? '1970-01-01T00:00:00.000Z',
       last_review_date: review?.last_review_date ?? null,
     };
@@ -637,6 +698,9 @@ export async function getCardsDueForReview(
         new Date(card.next_review_date).getTime() <= nowMs
     )
     .sort((a, b) => {
+      const aRelearning = a.learning_step > 0 ? 1 : 0;
+      const bRelearning = b.learning_step > 0 ? 1 : 0;
+      if (aRelearning !== bRelearning) return bRelearning - aRelearning;
       const byDate = new Date(a.next_review_date).getTime() - new Date(b.next_review_date).getTime();
       return byDate !== 0 ? byDate : a.id - b.id;
     });
@@ -648,18 +712,24 @@ export async function getCardsDueForReview(
     Math.floor(options.newCardLimit ?? DEFAULT_DAILY_NEW_CARD_LIMIT)
   );
   const analytics = await getReviewAnalytics(now);
-  const allowedNew = Math.max(0, limit - analytics.newCardsIntroducedToday);
-  if (allowedNew === 0) return dueReviews;
+  const unseenCards = cards.filter((card) => card.last_review_date === null);
+  const admission = computeNewCardAdmission({
+    baseLimit: limit,
+    introducedToday: analytics.newCardsIntroducedToday,
+    availableNewCards: unseenCards.length,
+    dueCount: dueReviews.length,
+    recentSuccessRate: analytics.recentSuccessRate,
+    recentReviewCount: analytics.recentReviewCount,
+  });
+  if (admission.allowed === 0) return dueReviews;
 
-  const newCards = cards
-    .filter((card) => card.last_review_date === null)
-    .sort((a, b) => {
-      const byCreated = a.created_at.localeCompare(b.created_at);
-      return byCreated !== 0 ? byCreated : a.id - b.id;
-    })
-    .slice(0, allowedNew);
+  const newCards = selectNewCardsForDay(
+    unseenCards,
+    toLocalDateKey(now),
+    admission.allowed
+  );
 
-  return [...dueReviews, ...newCards];
+  return interleaveNewCards(dueReviews, newCards);
 }
 
 export async function getExtraCardsForReview(
@@ -669,7 +739,7 @@ export async function getExtraCardsForReview(
 ): Promise<CardWithReview[]> {
   const database = await getDatabase();
   let sql = `
-    SELECT c.*, r.ease_factor, r.interval, r.repetitions, r.next_review_date, r.last_review_date
+    SELECT c.*, r.ease_factor, r.interval, r.repetitions, r.learning_step, r.lapses, r.leeched, r.next_review_date, r.last_review_date
     FROM cards c
     INNER JOIN reviews r ON c.id = r.card_id
     WHERE c.deck_id = ?
@@ -684,7 +754,8 @@ export async function getExtraCardsForReview(
 
   sql += ' ORDER BY RANDOM() LIMIT ?';
   params.push(limit);
-  return database.getAllAsync<CardWithReview>(sql, params);
+  const rows = await database.getAllAsync<CardWithReview>(sql, params);
+  return rows.map((row) => mapCardWithReview(row));
 }
 
 export async function getRandomCardsForReview(
@@ -701,7 +772,7 @@ export async function getRandomCardsForReview(
 ): Promise<CardWithReview[]> {
   const database = await getDatabase();
   let sql = `
-    SELECT c.*, r.ease_factor, r.interval, r.repetitions, r.next_review_date, r.last_review_date
+    SELECT c.*, r.ease_factor, r.interval, r.repetitions, r.learning_step, r.lapses, r.leeched, r.next_review_date, r.last_review_date
     FROM cards c
     INNER JOIN reviews r ON c.id = r.card_id
   `;
@@ -714,7 +785,8 @@ export async function getRandomCardsForReview(
 
   sql += ' ORDER BY RANDOM() LIMIT ?';
   params.push(count);
-  return database.getAllAsync<CardWithReview>(sql, params);
+  const rows = await database.getAllAsync<CardWithReview>(sql, params);
+  return rows.map((row) => mapCardWithReview(row));
 }
 
 export async function getReviewByCardId(cardId: number): Promise<Review | null> {
@@ -765,6 +837,14 @@ function mapReviewEventRow(row: ReviewEventRow): ReviewEvent {
     easeFactorAfter: row.ease_factor_after,
     intervalAfter: row.interval_after,
     repetitionsAfter: row.repetitions_after,
+    learningStepBefore: row.learning_step_before ?? 0,
+    learningStepAfter: row.learning_step_after,
+    lapsesBefore: row.lapses_before ?? 0,
+    lapsesAfter: row.lapses_after,
+    leechedBefore: Boolean(row.leeched_before),
+    leechedAfter: row.leeched_after === null || row.leeched_after === undefined
+      ? null
+      : Boolean(row.leeched_after),
     nextReviewAfter: row.next_review_after,
     sessionId: row.session_id,
     durationMs: row.duration_ms,
@@ -780,8 +860,10 @@ async function insertReviewEvent(
       card_id, mode, rating, quality, was_new, reviewed_at, reviewed_local_date,
       ease_factor_before, interval_before, repetitions_before, next_review_before,
       ease_factor_after, interval_after, repetitions_after, next_review_after,
+      learning_step_before, learning_step_after, lapses_before, lapses_after,
+      leeched_before, leeched_after,
       session_id, duration_ms
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       event.cardId,
       event.mode,
@@ -798,6 +880,12 @@ async function insertReviewEvent(
       event.intervalAfter,
       event.repetitionsAfter,
       event.nextReviewAfter,
+      event.learningStepBefore,
+      event.learningStepAfter,
+      event.lapsesBefore,
+      event.lapsesAfter,
+      event.leechedBefore ? 1 : 0,
+      event.leechedAfter === null ? null : event.leechedAfter ? 1 : 0,
       event.sessionId,
       event.durationMs,
     ]
@@ -846,12 +934,16 @@ export function recordDailyReview(
     await database.withTransactionAsync(async () => {
       const update = await database.runAsync(
         `UPDATE reviews
-         SET ease_factor = ?, interval = ?, repetitions = ?, next_review_date = ?, last_review_date = ?
+         SET ease_factor = ?, interval = ?, repetitions = ?, learning_step = ?, lapses = ?, leeched = ?,
+             next_review_date = ?, last_review_date = ?
          WHERE card_id = ?`,
         [
           next.easeFactor,
           next.interval,
           next.repetitions,
+          next.learningStep,
+          next.lapses,
+          next.leeched ? 1 : 0,
           next.nextReviewDate,
           reviewedAt,
           card.id,
@@ -863,13 +955,17 @@ export function recordDailyReview(
         // that would leave the card new forever.
         await database.runAsync(
           `INSERT INTO reviews
-           (card_id, ease_factor, interval, repetitions, next_review_date, last_review_date)
-           VALUES (?, ?, ?, ?, ?, ?)`,
+           (card_id, ease_factor, interval, repetitions, learning_step, lapses, leeched,
+            next_review_date, last_review_date)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             card.id,
             next.easeFactor,
             next.interval,
             next.repetitions,
+            next.learningStep,
+            next.lapses,
+            next.leeched ? 1 : 0,
             next.nextReviewDate,
             reviewedAt,
           ]
@@ -890,6 +986,12 @@ export function recordDailyReview(
         easeFactorAfter: next.easeFactor,
         intervalAfter: next.interval,
         repetitionsAfter: next.repetitions,
+        learningStepBefore: card.learning_step,
+        learningStepAfter: next.learningStep,
+        lapsesBefore: card.lapses,
+        lapsesAfter: next.lapses,
+        leechedBefore: card.leeched,
+        leechedAfter: next.leeched,
         nextReviewAfter: next.nextReviewDate,
         sessionId: options.sessionId ?? null,
         durationMs:
@@ -928,6 +1030,12 @@ export function recordFreeflowAttempt(
       easeFactorAfter: null,
       intervalAfter: null,
       repetitionsAfter: null,
+      learningStepBefore: card.learning_step,
+      learningStepAfter: null,
+      lapsesBefore: card.lapses,
+      lapsesAfter: null,
+      leechedBefore: card.leeched,
+      leechedAfter: null,
       nextReviewAfter: null,
       sessionId: options.sessionId ?? null,
       durationMs:
@@ -1021,9 +1129,21 @@ export interface GlobalStats {
   masteredCards: number;
   longIntervalReviewCount: number;
   longIntervalSuccessRate: number | null;
+  /** How many new cards the admission controller will actually offer today. */
+  plannedNewToday: number;
+  newAdmissionReason: NewCardAdmissionReason;
+  /** Today's due burden relative to the soft daily review capacity. */
+  duePressure: number;
+  recentReviewCount: number;
+  recentSuccessRate: number | null;
+  /** Cards meeting the repeated-lapse threshold and flagged for a rewrite. */
+  leechedCards: number;
 }
 
-export async function getGlobalStats(now: Date = new Date()): Promise<GlobalStats> {
+export async function getGlobalStats(
+  now: Date = new Date(),
+  newCardLimit: number = DEFAULT_DAILY_NEW_CARD_LIMIT
+): Promise<GlobalStats> {
   const database = await getDatabase();
   const totalDecks = await database.getFirstAsync<{ count: number }>(
     'SELECT COUNT(*) as count FROM decks'
@@ -1035,18 +1155,30 @@ export async function getGlobalStats(now: Date = new Date()): Promise<GlobalStat
   const analytics = await getReviewAnalytics(now);
   const nowMs = now.getTime();
   const startedCards = cards.filter((card) => card.last_review_date !== null);
+  const dueCards = startedCards.filter(
+    (card) => new Date(card.next_review_date).getTime() <= nowMs
+  ).length;
   const avgEaseFactor = startedCards.length > 0
     ? startedCards.reduce((sum, card) => sum + card.ease_factor, 0) / startedCards.length
     : 2.5;
+  const limit = Number.isFinite(newCardLimit)
+    ? Math.max(0, Math.floor(newCardLimit))
+    : DEFAULT_DAILY_NEW_CARD_LIMIT;
+  const admission = computeNewCardAdmission({
+    baseLimit: limit,
+    introducedToday: analytics.newCardsIntroducedToday,
+    availableNewCards: cards.length - startedCards.length,
+    dueCount: dueCards,
+    recentSuccessRate: analytics.recentSuccessRate,
+    recentReviewCount: analytics.recentReviewCount,
+  });
 
   return {
     totalCards: cards.length,
     totalDecks: totalDecks?.count ?? 0,
     totalTemplates: totalTemplates?.count ?? 0,
     newCards: cards.length - startedCards.length,
-    dueCards: startedCards.filter(
-      (card) => new Date(card.next_review_date).getTime() <= nowMs
-    ).length,
+    dueCards,
     reviewsToday: analytics.reviewsToday,
     attemptsToday: analytics.attemptsToday,
     newCardsIntroducedToday: analytics.newCardsIntroducedToday,
@@ -1054,6 +1186,12 @@ export async function getGlobalStats(now: Date = new Date()): Promise<GlobalStat
     masteredCards: startedCards.filter((card) => card.interval > 21).length,
     longIntervalReviewCount: analytics.longIntervalReviewCount,
     longIntervalSuccessRate: analytics.longIntervalSuccessRate,
+    plannedNewToday: admission.allowed,
+    newAdmissionReason: admission.reason,
+    duePressure: admission.duePressure,
+    recentReviewCount: analytics.recentReviewCount,
+    recentSuccessRate: analytics.recentSuccessRate,
+    leechedCards: startedCards.filter((card) => card.leeched).length,
   };
 }
 
@@ -1066,8 +1204,12 @@ export async function getStreak(
 
 export interface WorkloadForecastDay {
   date: string;
+  /** Already-scheduled cards due that day. */
   dueReviews: number;
+  /** New cards the admission policy is willing to introduce today. */
   plannedNew: number;
+  /** First reviews of today's planned new cards if each were rated Good (2 days). */
+  projectedNewReviews: number;
   total: number;
 }
 
@@ -1076,15 +1218,17 @@ export interface WorkloadForecast {
   newCardsIntroducedToday: number;
   newCardLimit: number;
   plannedNewToday: number;
+  newAdmissionReason: NewCardAdmissionReason;
+  duePressure: number;
   days: WorkloadForecastDay[];
 }
 
 /**
  * A simple seven-day view of scheduled reviews plus today's remaining
  * new-card budget. Day 0 includes overdue reviews so a backlog is visible
- * honestly rather than hidden. Because the current SM-2 entry step schedules
- * every first rating for tomorrow, today's planned new cards are projected
- * into the next day's workload.
+ * honestly rather than hidden. Planned new cards are projected on their
+ * Good-rating first interval (two days) and kept separate from scheduled due
+ * reviews so the hypothetical does not masquerade as committed workload.
  */
 export async function getWorkloadForecast(
   newCardLimit: number = DEFAULT_DAILY_NEW_CARD_LIMIT,
@@ -1097,10 +1241,20 @@ export async function getWorkloadForecast(
     ? Math.max(0, Math.floor(newCardLimit))
     : DEFAULT_DAILY_NEW_CARD_LIMIT;
   const newAvailable = cards.filter((card) => card.last_review_date === null).length;
-  const plannedNewToday = Math.max(
-    0,
-    Math.min(newAvailable, limit - analytics.newCardsIntroducedToday)
-  );
+  const dueNow = cards.filter(
+    (card) =>
+      card.last_review_date !== null &&
+      new Date(card.next_review_date).getTime() <= now.getTime()
+  ).length;
+  const admission = computeNewCardAdmission({
+    baseLimit: limit,
+    introducedToday: analytics.newCardsIntroducedToday,
+    availableNewCards: newAvailable,
+    dueCount: dueNow,
+    recentSuccessRate: analytics.recentSuccessRate,
+    recentReviewCount: analytics.recentReviewCount,
+  });
+  const plannedNewToday = admission.allowed;
 
   const reviewTimes = cards
     .filter((card) => card.last_review_date !== null)
@@ -1122,13 +1276,15 @@ export async function getWorkloadForecast(
     const scheduledDue = index === 0
       ? reviewTimes.filter((time) => time <= dayEnd).length
       : reviewTimes.filter((time) => time >= dayStart && time <= dayEnd).length;
-    const dueReviews = scheduledDue + (index === 1 ? plannedNewToday : 0);
+    const dueReviews = scheduledDue;
     const plannedNew = index === 0 ? plannedNewToday : 0;
+    const projectedNewReviews = index === 2 ? plannedNewToday : 0;
     days.push({
       date: toLocalDateKey(day),
       dueReviews,
       plannedNew,
-      total: dueReviews + plannedNew,
+      projectedNewReviews,
+      total: dueReviews + plannedNew + projectedNewReviews,
     });
   }
 
@@ -1137,6 +1293,8 @@ export async function getWorkloadForecast(
     newCardsIntroducedToday: analytics.newCardsIntroducedToday,
     newCardLimit: limit,
     plannedNewToday,
+    newAdmissionReason: admission.reason,
+    duePressure: admission.duePressure,
     days,
   };
 }
@@ -1152,6 +1310,9 @@ export async function getCardWithReviewById(
     ease_factor: review?.ease_factor ?? 2.5,
     interval: review?.interval ?? 0,
     repetitions: review?.repetitions ?? 0,
+    learning_step: review?.learning_step ?? 0,
+    lapses: review?.lapses ?? 0,
+    leeched: Boolean(review?.leeched),
     next_review_date: review?.next_review_date ?? '1970-01-01T00:00:00.000Z',
     last_review_date: review?.last_review_date ?? null,
   };
@@ -1575,6 +1736,11 @@ export interface LessonCompletionInput {
     evidence: string;
   }[];
   reviewUpdates: LessonCompletionReviewUpdate[];
+  /**
+   * Maximum number of previously unseen cards this completion may introduce.
+   * Omit only for migration/tests that deliberately want no cap.
+   */
+  maxNewCards?: number;
 }
 
 /**
@@ -1584,10 +1750,11 @@ export interface LessonCompletionInput {
  */
 export function completeLessonTransaction(
   input: LessonCompletionInput
-): Promise<{ alreadyCompleted: boolean }> {
+): Promise<{ alreadyCompleted: boolean; scheduledCount: number }> {
   return enqueueReviewWrite(async () => {
     const database = await getDatabase();
     let alreadyCompleted = false;
+    let scheduledCount = 0;
 
     await database.withTransactionAsync(async () => {
     const session = await database.getFirstAsync<{
@@ -1631,16 +1798,24 @@ export function completeLessonTransaction(
       );
     }
 
+    let newCardsRemaining = input.maxNewCards ?? Number.POSITIVE_INFINITY;
     for (const update of input.reviewUpdates) {
       const { card, rating, next } = update;
+      const introducesNewCard = card.last_review_date === null;
+      if (introducesNewCard && newCardsRemaining <= 0) continue;
+      if (introducesNewCard) newCardsRemaining -= 1;
       const result = await database.runAsync(
         `UPDATE reviews
-         SET ease_factor = ?, interval = ?, repetitions = ?, next_review_date = ?, last_review_date = ?
+         SET ease_factor = ?, interval = ?, repetitions = ?, learning_step = ?, lapses = ?, leeched = ?,
+             next_review_date = ?, last_review_date = ?
          WHERE card_id = ?`,
         [
           next.easeFactor,
           next.interval,
           next.repetitions,
+          next.learningStep,
+          next.lapses,
+          next.leeched ? 1 : 0,
           next.nextReviewDate,
           completedAt,
           card.id,
@@ -1649,13 +1824,17 @@ export function completeLessonTransaction(
       if (result.changes === 0) {
         await database.runAsync(
           `INSERT INTO reviews
-           (card_id, ease_factor, interval, repetitions, next_review_date, last_review_date)
-           VALUES (?, ?, ?, ?, ?, ?)`,
+           (card_id, ease_factor, interval, repetitions, learning_step, lapses, leeched,
+            next_review_date, last_review_date)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             card.id,
             next.easeFactor,
             next.interval,
             next.repetitions,
+            next.learningStep,
+            next.lapses,
+            next.leeched ? 1 : 0,
             next.nextReviewDate,
             completedAt,
           ]
@@ -1676,14 +1855,21 @@ export function completeLessonTransaction(
         easeFactorAfter: next.easeFactor,
         intervalAfter: next.interval,
         repetitionsAfter: next.repetitions,
+        learningStepBefore: card.learning_step,
+        learningStepAfter: next.learningStep,
+        lapsesBefore: card.lapses,
+        lapsesAfter: next.lapses,
+        leechedBefore: card.leeched,
+        leechedAfter: next.leeched,
         nextReviewAfter: next.nextReviewDate,
         sessionId: input.sessionId,
         durationMs: null,
       });
+      scheduledCount += 1;
     }
     });
 
-    return { alreadyCompleted };
+    return { alreadyCompleted, scheduledCount };
   });
 }
 
@@ -1729,7 +1915,7 @@ export async function getAnchorCards(language: string): Promise<AnchorCard[]> {
      FROM cards c
      INNER JOIN decks d ON c.deck_id = d.id
      INNER JOIN reviews r ON c.id = r.card_id
-     WHERE d.language = ? AND r.last_review_date IS NOT NULL
+     WHERE d.language = ? AND r.last_review_date IS NOT NULL AND r.repetitions >= 1
      ORDER BY r.last_review_date DESC
      LIMIT 3`,
     [language]
@@ -1755,7 +1941,7 @@ export async function getAvgIntervalByLanguage(language: string): Promise<number
      FROM reviews r
      INNER JOIN cards c ON c.id = r.card_id
      INNER JOIN decks d ON c.deck_id = d.id
-     WHERE d.language = ?`,
+     WHERE d.language = ? AND r.last_review_date IS NOT NULL`,
     [language]
   );
   return row?.avg ?? 0;

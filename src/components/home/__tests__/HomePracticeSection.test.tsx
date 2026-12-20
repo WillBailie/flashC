@@ -122,4 +122,14 @@ describe('HomePracticeSection', () => {
 
     expect(screen.getByText('legacy-daily-words-row')).toBeTruthy();
   });
+
+  it('shows an admission notice when new-word pacing is reduced', async () => {
+    const screen = await renderWithTheme(
+      <HomePracticeSection
+        {...props({ plannedToday: 7, admissionNotice: 'home.newPacingBacklogThrottled' })}
+      />
+    );
+
+    expect(screen.getByText('home.newPacingBacklogThrottled')).toBeTruthy();
+  });
 });
