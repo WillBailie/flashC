@@ -37,7 +37,10 @@ export interface MandarinCards {
  * learner finishes a lesson. That avoids filling their general daily review
  * queue with unseen curated cards before the lesson has introduced them.
  */
-export async function ensureMandarinCards(lessonId?: string): Promise<MandarinCards> {
+export async function ensureMandarinCards(lessonId: string): Promise<MandarinCards> {
+  const lesson = getMandarinLesson(lessonId);
+  if (!lesson) throw new Error(`Unknown Mandarin lesson: ${lessonId}`);
+
   let packDeck = await getPackDeck(MANDARIN_PACK.id);
   let deck = packDeck ? await getDeckById(packDeck.deckId) : null;
   if (!deck) {
@@ -49,20 +52,13 @@ export async function ensureMandarinCards(lessonId?: string): Promise<MandarinCa
     await setPackDeck(MANDARIN_PACK.id, deck.id);
   }
 
-  const targets = new Map<string, { lesson: LessonDefinition; key: string }>();
-  for (const lesson of MANDARIN_LESSONS) {
-    for (const key of lesson.targetPhraseKeys) {
-      if (!targets.has(key)) targets.set(key, { lesson, key });
-    }
-  }
-
   const existingItems = new Map(
     (await getPackItems(MANDARIN_PACK.id)).map((item) => [item.itemKey, item])
   );
   const cards: Record<string, CardWithReview> = {};
 
-  for (const [key, { lesson, key: phraseKey }] of targets) {
-    const phrase = lesson.phrases[phraseKey];
+  for (const key of lesson.targetPhraseKeys) {
+    const phrase = lesson.phrases[key];
     if (!phrase) continue;
     const existingItem = existingItems.get(key);
     let card = existingItem ? await getCardById(existingItem.cardId) : null;
@@ -76,7 +72,7 @@ export async function ensureMandarinCards(lessonId?: string): Promise<MandarinCa
       await upsertPackItem({
         itemKey: key,
         packId: MANDARIN_PACK.id,
-        lessonId: lessonId ?? lesson.id,
+        lessonId: lesson.id,
         cardId: card.id,
       });
     } else if (existingItem && (existingItem.packId !== MANDARIN_PACK.id || existingItem.lessonId !== lesson.id)) {
@@ -100,6 +96,8 @@ export interface CompleteMandarinLessonInput {
   lessonId: string;
   startedAtMs: number;
   results: Record<string, LessonStepResult>;
+  /** Set when the learner takes the short fallback path from Today. */
+  dailyMinutes?: number;
 }
 
 export interface CompleteMandarinLessonResult {
@@ -136,7 +134,10 @@ export async function completeMandarinLesson(
   if (!lesson) throw new Error(`Unknown Mandarin lesson: ${input.lessonId}`);
 
   const profile = await getLearnerProfile();
-  const includedSteps = getLessonSteps(lesson, profile?.dailyMinutes ?? 10);
+  const includedSteps = getLessonSteps(
+    lesson,
+    input.dailyMinutes ?? profile?.dailyMinutes ?? 10
+  );
   const outcomes = evaluateCanDos(lesson, includedSteps, input.results);
   const outcome: 'independent' | 'with_support' | 'not_yet' =
     outcomes.length > 0 && outcomes.every((item) => item.status === 'independent')

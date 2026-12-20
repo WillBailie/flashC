@@ -100,6 +100,11 @@ export default function HomeScreen({ navigation }: Props) {
     )
   );
   const plannedToday = (stats.dueCards ?? 0) + newToday;
+  // The goal-aware stretch in the Mandarin Today card replaces the legacy
+  // AI Daily Words surface for learners on the Mandarin path. The old feature
+  // remains available for everyone else.
+  const showLegacyDailyWords =
+    mandarinPlan === null || mandarinPlan.kind === 'setup';
 
   const RING_RADIUS = 72;
   const RING_STROKE = 6;
@@ -673,6 +678,9 @@ export default function HomeScreen({ navigation }: Props) {
           onSetup={() => navigation.navigate('MandarinOnboarding', {})}
           onEditPlan={() => navigation.navigate('MandarinOnboarding', { edit: true })}
           onStartLesson={(lessonId) => navigation.navigate('Lesson', { lessonId })}
+          onStartFallback={(lessonId) =>
+            navigation.navigate('Lesson', { lessonId, quick: true })
+          }
           onStartReview={(deckId, deckName) =>
             navigation.navigate('Practice', { deckId, deckName, mode: 'daily' })
           }
@@ -835,7 +843,7 @@ export default function HomeScreen({ navigation }: Props) {
             )}
           </View>
         </View>
-        {!apiKey ? (
+        {showLegacyDailyWords && (!apiKey ? (
           <TouchableOpacity
             style={[styles.activityCard, { marginTop: spacing.sm, opacity: 0.5 }]}
             activeOpacity={0.7}
@@ -931,7 +939,7 @@ export default function HomeScreen({ navigation }: Props) {
             </View>
             <Ionicons name="chevron-forward" size={16} color={colors.border} />
           </TouchableOpacity>
-        )}
+        ))}
       </View>
 
       {/* ——— Freeflow Modal ——— */}

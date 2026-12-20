@@ -4,6 +4,18 @@ import { renderWithTheme } from '../../testHelpers/render';
 import { MandarinTodayCard } from '../MandarinTodayCard';
 import { MandarinTodayPlan } from '../../services/mandarinPlan';
 
+jest.mock('expo-audio', () => ({
+  setAudioModeAsync: jest.fn(async () => undefined),
+  useAudioPlayer: jest.fn(() => ({ play: jest.fn(), pause: jest.fn() })),
+  useAudioPlayerStatus: jest.fn(() => ({
+    playing: false,
+    currentTime: 0,
+    duration: 2,
+    didJustFinish: false,
+    isLoaded: true,
+  })),
+}));
+
 jest.mock('../../i18n/TranslationContext', () => ({
   useTranslation: () => ({
     t: (key: string, params?: Record<string, string>) => {
@@ -24,6 +36,7 @@ jest.mock('../../utils/animation', () => ({
 const callbacks = {
   onStartLesson: jest.fn(),
   onStartReview: jest.fn(),
+  onStartFallback: jest.fn(),
   onSetup: jest.fn(),
   onEditPlan: jest.fn(),
 };
@@ -35,7 +48,11 @@ const lessonPlan: MandarinTodayPlan = {
   subtitle: 'Order a drink and handle the café follow-up.',
   minutes: 10,
   completedLessons: 0,
-  totalLessons: 1,
+  totalLessons: 3,
+  goalId: 'first-trip-cafe',
+  goalTitle: 'Order at a café',
+  fallbackMinutes: 5,
+  stretch: null,
 };
 
 describe('MandarinTodayCard', () => {
@@ -47,13 +64,17 @@ describe('MandarinTodayCard', () => {
     );
     expect(screen.getByText('Coffee or tea, please')).toBeTruthy();
     expect(screen.getByText('today.eyebrowLesson:10')).toBeTruthy();
-    expect(screen.getByText('today.lessonProgress:0,1')).toBeTruthy();
+    expect(screen.getByText(/today\.lessonProgress:0,3/)).toBeTruthy();
+    expect(screen.getByText(/Order at a café/)).toBeTruthy();
 
     await fireEvent.press(screen.getByText('today.startLesson'));
     expect(callbacks.onStartLesson).toHaveBeenCalledWith('zh-cafe-01');
 
     await fireEvent.press(screen.getByText('today.editPlan'));
     expect(callbacks.onEditPlan).toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByText('today.shortOnTime:5'));
+    expect(callbacks.onStartFallback).toHaveBeenCalledWith('zh-cafe-01');
   });
 
   it('shows a done state with honest can-do evidence', async () => {
@@ -70,6 +91,16 @@ describe('MandarinTodayCard', () => {
       needsPracticeCanDos: [],
       nextReviewDate: nextReview.toISOString(),
       nextReviewCount: 6,
+      stretch: {
+        goalId: 'first-trip-cafe',
+        goalTitle: 'Order at a café',
+        lessonId: 'zh-cafe-01',
+        phraseKey: 'dialogue_here_or_to_go',
+        hanzi: '您在这儿喝还是带走？',
+        pinyin: 'Nín zài zhèr hē háishì dài zǒu?',
+        english: 'For here or to go?',
+        audioKey: 'dialogue_here_or_to_go',
+      },
     };
     const screen = await renderWithTheme(
       <MandarinTodayCard plan={donePlan} {...callbacks} />
@@ -78,5 +109,7 @@ describe('MandarinTodayCard', () => {
     expect(screen.getByText('Order a drink')).toBeTruthy();
     expect(screen.getByText('Ask the price')).toBeTruthy();
     expect(screen.getByText('today.doneNextReview:today.whenTomorrow,6')).toBeTruthy();
+    expect(screen.getByText('today.stretchTitle')).toBeTruthy();
+    expect(screen.getByText('您在这儿喝还是带走？')).toBeTruthy();
   });
 });

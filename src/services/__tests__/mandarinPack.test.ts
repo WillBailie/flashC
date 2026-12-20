@@ -1,37 +1,83 @@
 import * as database from '../../storage/database';
 import {
   MANDARIN_CAFE_LESSON,
+  MANDARIN_GOALS,
+  MANDARIN_INTRO_LESSON,
+  MANDARIN_LESSONS,
   MANDARIN_PACK,
+  MANDARIN_TRANSIT_LESSON,
 } from '../../content/mandarin';
-import { LessonStepResult, getLessonSteps } from '../../content/lessonTypes';
+import {
+  LessonDefinition,
+  LessonStepResult,
+  getLessonSteps,
+} from '../../content/lessonTypes';
 import { completeMandarinLesson, ensureMandarinCards } from '../mandarinPack';
-import { getMandarinTodayPlan } from '../mandarinPlan';
-import { toLocalDateKey } from '../../utils/dates';
+import { getMandarinStretch, getMandarinTodayPlan } from '../mandarinPlan';
 
 const lesson = MANDARIN_CAFE_LESSON;
+
+function independentResults(target: LessonDefinition): Record<string, LessonStepResult> {
+  const results: Record<string, LessonStepResult> = {};
+  for (const step of getLessonSteps(target, 10)) {
+    if (step.kind === 'choice' || step.kind === 'build' || step.kind === 'speak') {
+      results[step.id] = {
+        correct: true,
+        usedSupport: false,
+        evidence: `${target.id}:${step.id} independent`,
+      };
+    }
+  }
+  return results;
+}
+
+async function saveProfile(goalId: string, dailyMinutes = 10) {
+  await database.saveLearnerProfile({
+    language: 'zh-CN',
+    goalId,
+    comfortLevel: 'new',
+    dailyMinutes,
+  });
+}
 
 describe('Mandarin pack service', () => {
   beforeAll(async () => {
     await database.getDatabase();
-    await database.saveLearnerProfile({
-      language: 'zh-CN',
-      goalId: 'first-trip-cafe',
-      comfortLevel: 'new',
-      dailyMinutes: 10,
-    });
+    await saveProfile('first-trip-cafe');
   });
 
-  test('today plan starts with the cafe lesson before any completion', async () => {
-    const plan = await getMandarinTodayPlan();
-    expect(plan.kind).toBe('lesson');
-    if (plan.kind !== 'lesson') return;
-    expect(plan.lessonId).toBe(lesson.id);
-    expect(plan.minutes).toBe(10);
-    expect(plan.completedLessons).toBe(0);
-    expect(plan.totalLessons).toBe(1);
+  test('today plan puts the chosen goal first and offers a short fallback and stretch', async () => {
+    for (const goal of MANDARIN_GOALS) {
+      await saveProfile(goal.id);
+      const plan = await getMandarinTodayPlan();
+      expect(plan.kind).toBe('lesson');
+      if (plan.kind !== 'lesson') continue;
+      expect(plan.lessonId).toBe(goal.lessonId);
+      expect(plan.goalId).toBe(goal.id);
+      expect(plan.goalTitle).toBe(goal.title);
+      expect(plan.minutes).toBe(10);
+      expect(plan.completedLessons).toBe(0);
+      expect(plan.totalLessons).toBe(MANDARIN_LESSONS.length);
+      expect(plan.fallbackMinutes).toBe(5);
+      expect(plan.stretch?.goalId).toBe(goal.id);
+      expect(goal.stretchPhraseKeys).toContain(plan.stretch?.phraseKey);
+    }
+
+    const morning = getMandarinStretch('first-trip-cafe', new Date('2026-12-20T08:00:00Z'));
+    const evening = getMandarinStretch('first-trip-cafe', new Date('2026-12-20T20:00:00Z'));
+    expect(evening).toEqual(morning);
+
+    await saveProfile('first-trip-cafe', 5);
+    const quickPlan = await getMandarinTodayPlan();
+    expect(quickPlan.kind).toBe('lesson');
+    if (quickPlan.kind === 'lesson') {
+      expect(quickPlan.minutes).toBe(5);
+      expect(quickPlan.fallbackMinutes).toBeNull();
+    }
+    await saveProfile('first-trip-cafe');
   });
 
-  test('ensureMandarinCards creates one deck and six mapped cards idempotently', async () => {
+  test('ensureMandarinCards seeds only the completed lesson and is idempotent', async () => {
     const first = await ensureMandarinCards(lesson.id);
     const second = await ensureMandarinCards(lesson.id);
 
@@ -39,6 +85,7 @@ describe('Mandarin pack service', () => {
     expect(first.deck.language).toBe(MANDARIN_PACK.displayName);
     const items = await database.getPackItems(MANDARIN_PACK.id);
     expect(items).toHaveLength(6);
+    expect(items.every((item) => item.lessonId === lesson.id)).toBe(true);
     expect(Object.keys(first.cards)).toHaveLength(6);
 
     for (const [key, card] of Object.entries(first.cards)) {
@@ -57,35 +104,14 @@ describe('Mandarin pack service', () => {
     expect(await database.getCardById(cards.hello.id)).not.toBeNull();
   });
 
-  test('completing the lesson records evidence and schedules all target cards', async () => {
+  test('completing the café lesson records evidence and schedules exactly its six cards', async () => {
     const sessionId = 'complete-test-1';
     await database.startLessonSession({
       id: sessionId,
       lessonId: lesson.id,
       stepsTotal: getLessonSteps(lesson, 10).length,
     });
-    const results: Record<string, LessonStepResult> = {
-      build_tea: {
-        correct: true,
-        usedSupport: false,
-        evidence: 'Built 我要一杯茶。 on the first try.',
-      },
-      build_price: {
-        correct: true,
-        usedSupport: false,
-        evidence: 'Built 多少钱？ on the first try.',
-      },
-      choose_here_or_to_go: {
-        correct: true,
-        usedSupport: false,
-        evidence: 'Caught the café follow-up on the first listen.',
-      },
-      speak_to_go: {
-        correct: true,
-        usedSupport: false,
-        evidence: 'Said 带走，谢谢。 on my own.',
-      },
-    };
+    const results = independentResults(lesson);
 
     const completion = await completeMandarinLesson({
       sessionId,
@@ -103,13 +129,14 @@ describe('Mandarin pack service', () => {
     const completed = sessions.find((session) => session.id === sessionId)!;
     expect(completed.completedAt).not.toBeNull();
     expect(completed.outcome).toBe('independent');
-    expect(completed.stepsCompleted).toBe(7);
+    expect(completed.stepsCompleted).toBe(getLessonSteps(lesson, 10).length);
 
     const evidence = await database.getCanDoEvidence(sessionId);
     expect(evidence).toHaveLength(3);
     expect(evidence.every((item) => item.status === 'independent')).toBe(true);
 
     const items = await database.getPackItems(MANDARIN_PACK.id);
+    expect(items).toHaveLength(6);
     for (const item of items) {
       const events = await database.getReviewEventsForCard(item.cardId);
       expect(events).toHaveLength(1);
@@ -133,23 +160,18 @@ describe('Mandarin pack service', () => {
     for (const item of items) {
       expect(await database.getReviewEventsForCard(item.cardId)).toHaveLength(1);
     }
+
+    const nextPlan = await getMandarinTodayPlan();
+    expect(nextPlan.kind).toBe('lesson');
+    if (nextPlan.kind === 'lesson') {
+      expect(nextPlan.lessonId).toBe('zh-intro-01');
+      expect(nextPlan.completedLessons).toBe(1);
+      expect(nextPlan.totalLessons).toBe(3);
+    }
+    expect(await database.getPackItems(MANDARIN_PACK.id)).toHaveLength(6);
   });
 
-  test('the next day due cards turn the Today plan into a review', async () => {
-    const planAfterCompletion = await getMandarinTodayPlan();
-    expect(planAfterCompletion.kind).toBe('done');
-    if (planAfterCompletion.kind === 'done') {
-      expect(planAfterCompletion.independentCanDos).toHaveLength(3);
-      expect(planAfterCompletion.supportedCanDos).toHaveLength(0);
-      expect(planAfterCompletion.needsPracticeCanDos).toHaveLength(0);
-      expect(planAfterCompletion.nextReviewCount).toBe(6);
-      const tomorrow = new Date();
-      tomorrow.setDate(tomorrow.getDate() + 1);
-      expect(toLocalDateKey(planAfterCompletion.nextReviewDate!)).toBe(
-        toLocalDateKey(tomorrow)
-      );
-    }
-
+  test('due reviews take priority over the next lesson and the lesson returns when cleared', async () => {
     const items = await database.getPackItems(MANDARIN_PACK.id);
     const firstCard = await database.getCardWithReviewById(items[0].cardId);
     await database.updateReview(
@@ -159,11 +181,25 @@ describe('Mandarin pack service', () => {
       firstCard!.repetitions,
       '2020-01-01T00:00:00.000Z'
     );
+
     const reviewPlan = await getMandarinTodayPlan();
     expect(reviewPlan.kind).toBe('review');
     if (reviewPlan.kind === 'review') {
       expect(reviewPlan.dueCount).toBeGreaterThanOrEqual(1);
       expect(reviewPlan.minutes).toBeGreaterThanOrEqual(3);
+    }
+
+    await database.updateReview(
+      firstCard!.id,
+      firstCard!.ease_factor,
+      firstCard!.interval,
+      firstCard!.repetitions,
+      '2099-01-01T00:00:00.000Z'
+    );
+    const afterReview = await getMandarinTodayPlan();
+    expect(afterReview.kind).toBe('lesson');
+    if (afterReview.kind === 'lesson') {
+      expect(afterReview.lessonId).toBe('zh-intro-01');
     }
   });
 
@@ -216,5 +252,42 @@ describe('Mandarin pack service', () => {
     const attempt = events.find((event) => event.sessionId === sessionId)!;
     expect(attempt.rating).toBe('again');
     expect(attempt.quality).toBe(0);
+  });
+
+  test('completing the other two goals adds their cards, then Today becomes done', async () => {
+    const newLessons = [MANDARIN_INTRO_LESSON, MANDARIN_TRANSIT_LESSON];
+    for (const nextLesson of newLessons) {
+      const before = await database.getPackItems(MANDARIN_PACK.id);
+      const sessionId = `complete-${nextLesson.id}`;
+      await database.startLessonSession({
+        id: sessionId,
+        lessonId: nextLesson.id,
+        stepsTotal: getLessonSteps(nextLesson, 10).length,
+      });
+      const completion = await completeMandarinLesson({
+        sessionId,
+        lessonId: nextLesson.id,
+        startedAtMs: Date.now() - 60_000,
+        results: independentResults(nextLesson),
+      });
+      expect(completion.outcome).toBe('independent');
+      expect(completion.scheduledCount).toBe(6);
+      expect(completion.outcomes).toHaveLength(nextLesson.canDos.length);
+      expect(completion.outcomes.every((item) => item.status === 'independent')).toBe(true);
+      const after = await database.getPackItems(MANDARIN_PACK.id);
+      expect(after).toHaveLength(before.length + 6);
+      expect(after.filter((item) => item.lessonId === nextLesson.id)).toHaveLength(6);
+    }
+
+    expect(await database.getPackItems(MANDARIN_PACK.id)).toHaveLength(18);
+    const finalPlan = await getMandarinTodayPlan();
+    expect(finalPlan.kind).toBe('done');
+    if (finalPlan.kind === 'done') {
+      expect(finalPlan.lessonId).toBe(MANDARIN_TRANSIT_LESSON.id);
+      expect(finalPlan.independentCanDos).toHaveLength(4);
+      expect(finalPlan.nextReviewDate).not.toBeNull();
+      expect(finalPlan.nextReviewCount).toBeGreaterThan(0);
+      expect(finalPlan.stretch?.goalId).toBe('first-trip-cafe');
+    }
   });
 });

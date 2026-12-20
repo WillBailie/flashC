@@ -97,10 +97,13 @@ export interface LessonCanDo {
 
 export interface LessonDefinition {
   id: string;
+  goalId: string;
   title: string;
   subtitle: string;
   mission: string;
   level: string;
+  /** Translation key for the other speaker in dialogue, e.g. lesson.cafeWorker. */
+  roles?: { themKey: string };
   phrases: Record<string, LessonPhrase>;
   targetPhraseKeys: string[];
   steps: LessonStep[];

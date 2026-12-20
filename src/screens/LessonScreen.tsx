@@ -253,7 +253,9 @@ function DialogueView({
           <View key={`${step.id}-${index}`} style={[styles.turn, isYou && styles.turnYou]}>
             <View style={styles.speakerRow}>
               <Text style={[styles.speaker, isYou && styles.speakerYou]}>
-                {isYou ? t('lesson.you') : t('lesson.cafeWorker')}
+                {isYou
+                  ? t('lesson.you')
+                  : t(lesson.roles?.themKey ?? 'lesson.cafeWorker')}
               </Text>
               <AudioButton
                 source={getMandarinAudio(phrase.audioKey)}
@@ -652,6 +654,7 @@ export default function LessonScreen({ navigation, route }: Props) {
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
   const [saving, setSaving] = useState(false);
   const [sessionId, setSessionId] = useState('');
+  const [sessionMinutes, setSessionMinutes] = useState(10);
   const [completion, setCompletion] = useState<{
     outcomes: Awaited<ReturnType<typeof completeMandarinLesson>>['outcomes'];
     outcome: 'independent' | 'with_support' | 'not_yet';
@@ -701,7 +704,10 @@ export default function LessonScreen({ navigation, route }: Props) {
     setPhase('loading');
     try {
       const learner = await getLearnerProfile();
-      const includedSteps = getLessonSteps(found, learner?.dailyMinutes ?? 10);
+      const requestedMinutes = route.params?.quick
+        ? Math.min(learner?.dailyMinutes ?? 10, 5)
+        : learner?.dailyMinutes ?? 10;
+      const includedSteps = getLessonSteps(found, requestedMinutes);
       const id = createSessionId();
       const startedAt = new Date().toISOString();
       await startLessonSession({
@@ -719,6 +725,7 @@ export default function LessonScreen({ navigation, route }: Props) {
       setSteps(includedSteps);
       setStepIndex(0);
       setSessionId(id);
+      setSessionMinutes(requestedMinutes);
       setCompletion(null);
       resetInteraction();
       setPhase('ready');
@@ -744,10 +751,10 @@ export default function LessonScreen({ navigation, route }: Props) {
         correct: true,
         usedSupport: !firstTry,
         evidence: firstTry
-          ? `Caught the café follow-up on the first listen.`
+          ? 'Caught the meaning on the first listen.'
           : choiceRevealed
-            ? `Worked out the café follow-up with the answer shown.`
-            : `Worked out the café follow-up after a retry.`,
+            ? 'Worked out the meaning with the answer shown.'
+            : 'Worked out the meaning after a retry.',
         response: currentStep.options[currentStep.correctIndex],
         feedback: currentStep.explanation,
       };
@@ -833,6 +840,7 @@ export default function LessonScreen({ navigation, route }: Props) {
         lessonId: lesson.id,
         startedAtMs: startedAtRef.current,
         results: resultsRef.current,
+        dailyMinutes: sessionMinutes,
       });
       setCompletion(result);
     } catch {
@@ -840,7 +848,7 @@ export default function LessonScreen({ navigation, route }: Props) {
     } finally {
       setSaving(false);
     }
-  }, [lesson, sessionId, t]);
+  }, [lesson, sessionId, sessionMinutes, t]);
 
   const handleContinue = useCallback(async () => {
     if (!currentStep || saving) return;

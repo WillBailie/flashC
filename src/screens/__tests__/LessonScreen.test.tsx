@@ -61,7 +61,7 @@ const mockedStartSession = jest.mocked(startLessonSession);
 const mockedRecordAttempt = jest.mocked(recordLessonAttempt);
 const mockedComplete = jest.mocked(completeMandarinLesson);
 
-function renderLesson() {
+function renderLesson(params: { lessonId?: string; quick?: boolean } = { lessonId: 'zh-cafe-01' }) {
   const navigation = { setOptions: jest.fn(), goBack: jest.fn() };
   return renderWithTheme(
     React.createElement(LessonScreen, {
@@ -69,7 +69,7 @@ function renderLesson() {
       route: {
         key: 'Lesson',
         name: 'Lesson',
-        params: { lessonId: 'zh-cafe-01' },
+        params,
       } as never,
     })
   );
@@ -157,6 +157,36 @@ describe('LessonScreen', () => {
     );
   });
 
+  it('uses the five-minute path when launched as a busy-day fallback', async () => {
+    mockedGetProfile.mockResolvedValue({
+      id: 1,
+      language: 'zh-CN',
+      goalId: 'first-trip-cafe',
+      comfortLevel: 'new',
+      dailyMinutes: 15,
+      onboardedAt: '2026-12-20T10:00:00.000Z',
+      updatedAt: '2026-12-20T10:00:00.000Z',
+    });
+    const screen = await renderLesson({ lessonId: 'zh-cafe-01', quick: true });
+    await screen.findByText('Your first café mission');
+    await waitFor(() => {
+      expect(screen.getByText('lesson.stepProgress:1,6')).toBeTruthy();
+    });
+    expect(mockedStartSession).toHaveBeenCalledWith(
+      expect.objectContaining({ lessonId: 'zh-cafe-01', stepsTotal: 6 })
+    );
+  });
+
+  it('renders a different goal lesson with its own dialogue role', async () => {
+    const screen = await renderLesson({ lessonId: 'zh-intro-01' });
+    await screen.findByText('lesson.header:Nice to meet you');
+    expect(screen.getByText('Your first conversation')).toBeTruthy();
+    await fireEvent.press(screen.getByText('lesson.continue'));
+    await screen.findByText('A new hello');
+    expect(screen.getAllByText('lesson.newFriend').length).toBeGreaterThan(0);
+    expect(screen.getByText('你好！你叫什么名字？')).toBeTruthy();
+  });
+
   it('completes the full 10-minute path with first-try evidence and a proof', async () => {
     const screen = await renderLesson();
     await screen.findByText('Your first café mission');
@@ -211,6 +241,7 @@ describe('LessonScreen', () => {
     expect(mockedComplete).toHaveBeenCalledWith(
       expect.objectContaining({
         lessonId: 'zh-cafe-01',
+        dailyMinutes: 10,
         results: expect.objectContaining({
           build_tea: expect.objectContaining({ usedSupport: false }),
           choose_here_or_to_go: expect.objectContaining({ usedSupport: false }),

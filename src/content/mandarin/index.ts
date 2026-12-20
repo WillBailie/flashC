@@ -1,7 +1,16 @@
 export { MANDARIN_AUDIO, getMandarinAudio } from './audio';
 export {
   MANDARIN_CAFE_LESSON,
+} from './cafeLesson';
+export { MANDARIN_INTRO_LESSON } from './introLesson';
+export { MANDARIN_TRANSIT_LESSON } from './transitLesson';
+export {
+  DEFAULT_MANDARIN_GOAL_ID,
+  MANDARIN_GOALS,
   MANDARIN_LESSONS,
   MANDARIN_PACK,
+  getMandarinGoal,
   getMandarinLesson,
-} from './cafeLesson';
+  getOrderedMandarinLessons,
+} from './curriculum';
+export type { MandarinGoal, MandarinGoalId } from './curriculum';

@@ -4,13 +4,16 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme, spacing, borderRadius, typography, withAlpha } from '../constants/theme';
 import { useTranslation } from '../i18n/TranslationContext';
 import { Button } from './Button';
+import { AudioButton } from './AudioButton';
 import { MandarinTodayPlan } from '../services/mandarinPlan';
 import { addLocalDays, toLocalDateKey } from '../utils/dates';
+import { getMandarinAudio } from '../content/mandarin';
 
 interface MandarinTodayCardProps {
   plan: MandarinTodayPlan;
   onStartLesson: (lessonId: string) => void;
   onStartReview: (deckId: number, deckName: string) => void;
+  onStartFallback: (lessonId: string) => void;
   onSetup: () => void;
   onEditPlan: () => void;
 }
@@ -25,6 +28,7 @@ export function MandarinTodayCard({
   plan,
   onStartLesson,
   onStartReview,
+  onStartFallback,
   onSetup,
   onEditPlan,
 }: MandarinTodayCardProps) {
@@ -115,6 +119,7 @@ export function MandarinTodayCard({
       marginBottom: spacing.md,
     },
     progressText: {
+      flex: 1,
       fontSize: typography.fontSize.xs,
       color: colors.textSecondary,
       fontWeight: typography.fontWeight.medium,
@@ -155,6 +160,70 @@ export function MandarinTodayCard({
       lineHeight: typography.fontSize.xs * typography.lineHeight.normal,
       marginBottom: spacing.md,
     },
+    fallbackLink: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      alignSelf: 'flex-start',
+      gap: spacing.xs,
+      marginTop: spacing.sm,
+      paddingVertical: spacing.xs,
+    },
+    fallbackText: {
+      fontSize: typography.fontSize.sm,
+      fontWeight: typography.fontWeight.semibold,
+      color: colors.primary,
+    },
+    stretchBlock: {
+      marginTop: spacing.lg,
+      paddingTop: spacing.md,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+    },
+    stretchHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+      marginBottom: spacing.sm,
+    },
+    stretchEyebrow: {
+      fontSize: typography.fontSize.xs,
+      fontWeight: typography.fontWeight.bold,
+      letterSpacing: 0.8,
+      textTransform: 'uppercase',
+      color: colors.secondary,
+    },
+    stretchGoal: {
+      flex: 1,
+      fontSize: typography.fontSize.xs,
+      color: colors.textSecondary,
+      textAlign: 'right',
+    },
+    stretchRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+    },
+    stretchCopy: { flex: 1 },
+    stretchHanzi: {
+      fontSize: typography.fontSize.lg,
+      fontWeight: typography.fontWeight.semibold,
+      color: colors.text,
+    },
+    stretchPinyin: {
+      fontSize: typography.fontSize.sm,
+      color: colors.primary,
+      marginTop: 2,
+    },
+    stretchEnglish: {
+      fontSize: typography.fontSize.sm,
+      color: colors.textSecondary,
+      marginTop: 2,
+    },
+    stretchNote: {
+      fontSize: typography.fontSize.xs,
+      color: colors.textSecondary,
+      marginTop: spacing.sm,
+    },
   }), [colors]);
 
   if (plan.kind === 'setup') {
@@ -172,6 +241,29 @@ export function MandarinTodayCard({
       </View>
     );
   }
+
+  const stretchBlock = plan.stretch ? (
+    <View style={styles.stretchBlock}>
+      <View style={styles.stretchHeader}>
+        <Ionicons name="sparkles-outline" size={14} color={colors.secondary} />
+        <Text style={styles.stretchEyebrow}>{t('today.stretchTitle')}</Text>
+        <Text style={styles.stretchGoal}>{plan.stretch.goalTitle}</Text>
+      </View>
+      <View style={styles.stretchRow}>
+        <View style={styles.stretchCopy}>
+          <Text style={styles.stretchHanzi}>{plan.stretch.hanzi}</Text>
+          <Text style={styles.stretchPinyin}>{plan.stretch.pinyin}</Text>
+          <Text style={styles.stretchEnglish}>{plan.stretch.english}</Text>
+        </View>
+        <AudioButton
+          source={getMandarinAudio(plan.stretch.audioKey)}
+          compact
+          label={plan.stretch.hanzi}
+        />
+      </View>
+      <Text style={styles.stretchNote}>{t('today.stretchNote')}</Text>
+    </View>
+  ) : null;
 
   if (plan.kind === 'lesson') {
     return (
@@ -195,6 +287,7 @@ export function MandarinTodayCard({
         <View style={styles.progressRow}>
           <Ionicons name="flag-outline" size={14} color={colors.primary} />
           <Text style={styles.progressText}>
+            {plan.goalTitle} ·{' '}
             {t('today.lessonProgress', {
               completed: String(plan.completedLessons),
               total: String(plan.totalLessons),
@@ -218,6 +311,22 @@ export function MandarinTodayCard({
             <Text style={styles.editLinkText}>{t('today.editPlan')}</Text>
           </Pressable>
         </View>
+        {plan.fallbackMinutes !== null && (
+          <Pressable
+            style={styles.fallbackLink}
+            onPress={() => onStartFallback(plan.lessonId)}
+            accessibilityRole="button"
+            accessibilityLabel={t('today.shortOnTime', {
+              minutes: String(plan.fallbackMinutes),
+            })}
+          >
+            <Ionicons name="flash-outline" size={14} color={colors.primary} />
+            <Text style={styles.fallbackText}>
+              {t('today.shortOnTime', { minutes: String(plan.fallbackMinutes) })}
+            </Text>
+          </Pressable>
+        )}
+        {stretchBlock}
       </View>
     );
   }
@@ -265,6 +374,7 @@ export function MandarinTodayCard({
             <Text style={styles.editLinkText}>{t('today.editPlan')}</Text>
           </Pressable>
         </View>
+        {stretchBlock}
       </View>
     );
   }
@@ -325,6 +435,7 @@ export function MandarinTodayCard({
       >
         <Text style={styles.editLinkText}>{t('today.editPlan')}</Text>
       </Pressable>
+      {stretchBlock}
     </View>
   );
 }

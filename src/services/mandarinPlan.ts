@@ -1,4 +1,10 @@
-import { MANDARIN_LESSONS, MANDARIN_PACK } from '../content/mandarin';
+import {
+  MANDARIN_LESSONS,
+  MANDARIN_PACK,
+  getMandarinGoal,
+  getMandarinLesson,
+  getOrderedMandarinLessons,
+} from '../content/mandarin';
 import {
   getCanDoEvidence,
   getCardWithReviewById,
@@ -12,6 +18,17 @@ import {
 import { LessonSession } from '../models/learning';
 import { toLocalDateKey } from '../utils/dates';
 
+export interface MandarinStretch {
+  goalId: string;
+  goalTitle: string;
+  lessonId: string;
+  phraseKey: string;
+  hanzi: string;
+  pinyin: string;
+  english: string;
+  audioKey: string;
+}
+
 export type MandarinTodayPlan =
   | { kind: 'setup' }
   | {
@@ -22,6 +39,10 @@ export type MandarinTodayPlan =
       minutes: number;
       completedLessons: number;
       totalLessons: number;
+      goalId: string;
+      goalTitle: string;
+      fallbackMinutes: number | null;
+      stretch: MandarinStretch | null;
     }
   | {
       kind: 'review';
@@ -29,6 +50,7 @@ export type MandarinTodayPlan =
       deckName: string;
       dueCount: number;
       minutes: number;
+      stretch: MandarinStretch | null;
     }
   | {
       kind: 'done';
@@ -40,6 +62,7 @@ export type MandarinTodayPlan =
       needsPracticeCanDos: string[];
       nextReviewDate: string | null;
       nextReviewCount: number;
+      stretch: MandarinStretch | null;
     };
 
 function latestCompleted(sessions: LessonSession[]): LessonSession | null {
@@ -48,35 +71,62 @@ function latestCompleted(sessions: LessonSession[]): LessonSession | null {
     .sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? ''))[0] ?? null;
 }
 
+/** One goal-relevant dialogue line per day; deterministic, no extra storage. */
+export function getMandarinStretch(
+  goalId: string,
+  now: Date = new Date()
+): MandarinStretch | null {
+  const goal = getMandarinGoal(goalId);
+  const lesson = getMandarinLesson(goal.lessonId);
+  if (!lesson) return null;
+  const keys = goal.stretchPhraseKeys.filter((key) => Boolean(lesson.phrases[key]));
+  if (keys.length === 0) return null;
+
+  const day = toLocalDateKey(now);
+  let hash = 0;
+  for (let index = 0; index < day.length; index += 1) {
+    hash = (hash * 31 + day.charCodeAt(index)) >>> 0;
+  }
+  const phrase = lesson.phrases[keys[hash % keys.length]];
+  if (!phrase) return null;
+
+  return {
+    goalId: goal.id,
+    goalTitle: goal.title,
+    lessonId: lesson.id,
+    phraseKey: phrase.key,
+    hanzi: phrase.hanzi,
+    pinyin: phrase.pinyin,
+    english: phrase.english,
+    audioKey: phrase.audioKey,
+  };
+}
+
 export async function getMandarinTodayPlan(
   now: Date = new Date()
 ): Promise<MandarinTodayPlan> {
   const profile = await getLearnerProfile();
   if (!profile) return { kind: 'setup' };
 
+  const selectedGoal = getMandarinGoal(profile.goalId);
   const lessonIds = new Set(MANDARIN_LESSONS.map((lesson) => lesson.id));
   const sessions = await getLessonSessions();
-  const completedLessonIds = new Set(
-    sessions
-      .filter((session) => session.completedAt !== null && lessonIds.has(session.lessonId))
-      .map((session) => session.lessonId)
+  const validCompleted = sessions.filter(
+    (session) => session.completedAt !== null && lessonIds.has(session.lessonId)
   );
-  const nextLesson = MANDARIN_LESSONS.find((lesson) => !completedLessonIds.has(lesson.id));
-  if (nextLesson) {
-    return {
-      kind: 'lesson',
-      lessonId: nextLesson.id,
-      title: nextLesson.title,
-      subtitle: nextLesson.subtitle,
-      minutes: profile.dailyMinutes,
-      completedLessons: completedLessonIds.size,
-      totalLessons: MANDARIN_LESSONS.length,
-    };
-  }
+  const completedLessonIds = new Set(validCompleted.map((session) => session.lessonId));
+  const nextLesson = getOrderedMandarinLessons(selectedGoal.id).find(
+    (lesson) => !completedLessonIds.has(lesson.id)
+  );
+  // The stretch follows the goal the learner is currently working on.
+  const activeGoalId = nextLesson?.goalId ?? selectedGoal.id;
+  const stretch = getMandarinStretch(activeGoalId, now);
 
   const packDeck = await getPackDeck(MANDARIN_PACK.id);
   const deck = packDeck ? await getDeckById(packDeck.deckId) : null;
   if (deck) {
+    // Delayed recall gets the first action once cards are due; the next lesson
+    // becomes Today's action again as soon as the review queue is clear.
     const due = await getCardsDueForReview(deck.id, { includeNew: false, now });
     if (due.length > 0) {
       return {
@@ -85,13 +135,31 @@ export async function getMandarinTodayPlan(
         deckName: deck.name,
         dueCount: due.length,
         minutes: Math.max(3, Math.ceil(due.length * 0.5)),
+        stretch,
       };
     }
   }
 
-  const last = latestCompleted(sessions);
+  if (nextLesson) {
+    const lessonGoal = getMandarinGoal(nextLesson.goalId);
+    return {
+      kind: 'lesson',
+      lessonId: nextLesson.id,
+      title: nextLesson.title,
+      subtitle: nextLesson.subtitle,
+      minutes: profile.dailyMinutes,
+      completedLessons: completedLessonIds.size,
+      totalLessons: MANDARIN_LESSONS.length,
+      goalId: lessonGoal.id,
+      goalTitle: lessonGoal.title,
+      fallbackMinutes: profile.dailyMinutes > 5 ? 5 : null,
+      stretch,
+    };
+  }
+
+  const last = latestCompleted(validCompleted);
   if (!last) return { kind: 'setup' };
-  const lesson = MANDARIN_LESSONS.find((item) => item.id === last.lessonId);
+  const lesson = getMandarinLesson(last.lessonId);
   const evidence = await getCanDoEvidence(last.id);
   const evidenceByCanDo = new Map(evidence.map((item) => [item.canDoId, item]));
   const independentCanDos: string[] = [];
@@ -136,5 +204,6 @@ export async function getMandarinTodayPlan(
     needsPracticeCanDos,
     nextReviewDate,
     nextReviewCount,
+    stretch,
   };
 }

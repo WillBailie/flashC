@@ -17,13 +17,18 @@ import { Button } from '../components/Button';
 import { RootStackParamList } from '../navigation/AppNavigator';
 import { ComfortLevel } from '../models/learning';
 import { getLearnerProfile, saveLearnerProfile } from '../storage/database';
-import { MANDARIN_CAFE_LESSON, MANDARIN_PACK } from '../content/mandarin';
+import {
+  DEFAULT_MANDARIN_GOAL_ID,
+  MANDARIN_GOALS,
+  MANDARIN_PACK,
+  getMandarinGoal,
+} from '../content/mandarin';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'MandarinOnboarding'>;
 
-type OnboardingStep = 'welcome' | 'comfort' | 'time' | 'ready';
+type OnboardingStep = 'welcome' | 'goal' | 'comfort' | 'time' | 'ready';
 
-const STEPS: OnboardingStep[] = ['welcome', 'comfort', 'time', 'ready'];
+const STEPS: OnboardingStep[] = ['welcome', 'goal', 'comfort', 'time', 'ready'];
 
 const COMFORT_OPTIONS: {
   value: ComfortLevel;
@@ -70,6 +75,7 @@ export default function MandarinOnboardingScreen({ navigation }: Props) {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const [step, setStep] = useState<OnboardingStep>('welcome');
+  const [goalId, setGoalId] = useState<string>(DEFAULT_MANDARIN_GOAL_ID);
   const [comfortLevel, setComfortLevel] = useState<ComfortLevel>('new');
   const [dailyMinutes, setDailyMinutes] = useState(10);
   const [profileExists, setProfileExists] = useState(false);
@@ -85,6 +91,7 @@ export default function MandarinOnboardingScreen({ navigation }: Props) {
       .then((profile) => {
         if (profile) {
           setProfileExists(true);
+          setGoalId(getMandarinGoal(profile.goalId).id);
           setComfortLevel(profile.comfortLevel);
           setDailyMinutes(profile.dailyMinutes);
         }
@@ -289,7 +296,7 @@ export default function MandarinOnboardingScreen({ navigation }: Props) {
     try {
       await saveLearnerProfile({
         language: MANDARIN_PACK.language,
-        goalId: 'first-trip-cafe',
+        goalId,
         comfortLevel,
         dailyMinutes,
       });
@@ -300,10 +307,11 @@ export default function MandarinOnboardingScreen({ navigation }: Props) {
     } finally {
       setSaving(false);
     }
-  }, [comfortLevel, dailyMinutes, navigation, t]);
+  }, [comfortLevel, dailyMinutes, goalId, navigation, t]);
 
   const continueForward = useCallback(() => {
-    if (step === 'welcome') setStep('comfort');
+    if (step === 'welcome') setStep('goal');
+    else if (step === 'goal') setStep('comfort');
     else if (step === 'comfort') setStep('time');
     else if (step === 'time') setStep('ready');
     else void finish();
@@ -318,6 +326,7 @@ export default function MandarinOnboardingScreen({ navigation }: Props) {
   }
 
   const comfortLabel = COMFORT_OPTIONS.find((option) => option.value === comfortLevel);
+  const selectedGoal = getMandarinGoal(goalId);
   const primaryTitle = step === 'welcome'
     ? t('onboarding.welcomeCta')
     : step === 'ready'
@@ -381,6 +390,37 @@ export default function MandarinOnboardingScreen({ navigation }: Props) {
               </View>
             </View>
             <Text style={styles.note}>{t('onboarding.welcomeNote')}</Text>
+          </View>
+        )}
+
+        {step === 'goal' && (
+          <View>
+            <Text style={styles.eyebrow}>{t('onboarding.goalEyebrow')}</Text>
+            <Text style={styles.title}>{t('onboarding.goalTitle')}</Text>
+            <Text style={styles.body}>{t('onboarding.goalBody')}</Text>
+            {MANDARIN_GOALS.map((goal) => {
+              const selected = goal.id === goalId;
+              return (
+                <TouchableOpacity
+                  key={goal.id}
+                  style={[styles.option, selected && styles.optionSelected]}
+                  onPress={() => setGoalId(goal.id)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                >
+                  <View style={[styles.optionIcon, selected && styles.optionIconSelected]}>
+                    {selected && <Ionicons name="checkmark" size={16} color={colors.textInverse} />}
+                  </View>
+                  <View style={styles.optionCopy}>
+                    <Text style={styles.optionTitle}>{goal.title}</Text>
+                    <Text style={styles.optionDescription}>{goal.description}</Text>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+            <Text style={[styles.note, { marginTop: spacing.md }]}>
+              {t('onboarding.goalNote')}
+            </Text>
           </View>
         )}
 
@@ -452,7 +492,7 @@ export default function MandarinOnboardingScreen({ navigation }: Props) {
               </View>
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>{t('onboarding.readyGoalLabel')}</Text>
-                <Text style={styles.summaryValue}>{MANDARIN_CAFE_LESSON.subtitle}</Text>
+                <Text style={styles.summaryValue}>{selectedGoal.title}</Text>
               </View>
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>{t('onboarding.readyTimeLabel')}</Text>

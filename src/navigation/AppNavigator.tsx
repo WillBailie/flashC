@@ -34,7 +34,7 @@ export type RootStackParamList = {
   Stats: undefined;
   Export: undefined;
   MandarinOnboarding: { edit?: boolean } | undefined;
-  Lesson: { lessonId?: string } | undefined;
+  Lesson: { lessonId?: string; quick?: boolean } | undefined;
 };
 
 export type TabParamList = {

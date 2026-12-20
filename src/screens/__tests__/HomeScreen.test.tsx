@@ -2,6 +2,18 @@ import React from 'react';
 import { renderWithTheme } from '../../testHelpers/render';
 import HomeScreen from '../../screens/HomeScreen';
 
+jest.mock('expo-audio', () => ({
+  setAudioModeAsync: jest.fn(async () => undefined),
+  useAudioPlayer: jest.fn(() => ({ play: jest.fn(), pause: jest.fn() })),
+  useAudioPlayerStatus: jest.fn(() => ({
+    playing: false,
+    currentTime: 0,
+    duration: 2,
+    didJustFinish: false,
+    isLoaded: true,
+  })),
+}));
+
 jest.mock('../../services/mandarinPlan', () => ({
   getMandarinTodayPlan: jest.fn().mockResolvedValue({
     kind: 'lesson',
@@ -10,7 +22,11 @@ jest.mock('../../services/mandarinPlan', () => ({
     subtitle: 'Order a drink and handle the café follow-up.',
     minutes: 10,
     completedLessons: 0,
-    totalLessons: 1,
+    totalLessons: 3,
+    goalId: 'first-trip-cafe',
+    goalTitle: 'Order at a café',
+    fallbackMinutes: 5,
+    stretch: null,
   }),
 }));
 
@@ -61,7 +77,7 @@ jest.mock('@react-navigation/native', () => {
 
 describe('HomeScreen', () => {
   it('renders without crashing', async () => {
-    const { toJSON, findByText, findByLabelText } = await renderWithTheme(
+    const { toJSON, findByText, findByLabelText, queryByText } = await renderWithTheme(
       React.createElement(HomeScreen, {})
     );
     await findByText('Coffee or tea, please');
@@ -71,6 +87,9 @@ describe('HomeScreen', () => {
     expect((await findByText('home.available'))).toBeTruthy();
     expect((await findByLabelText('a11y.dailyReview'))).toBeTruthy();
     expect((await findByLabelText('a11y.freeflowAvailable'))).toBeTruthy();
+    // The legacy AI Daily Words card is replaced by the goal-aware stretch
+    // inside Today's plan for learners on the Mandarin path.
+    expect(queryByText('dailyWords.title')).toBeNull();
     expect(toJSON()).toBeTruthy();
   });
 });

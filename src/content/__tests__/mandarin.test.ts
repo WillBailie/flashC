@@ -2,8 +2,12 @@ import { evaluateCanDos, getLessonSteps, LessonStepResult } from '../lessonTypes
 import {
   MANDARIN_AUDIO,
   MANDARIN_CAFE_LESSON,
+  MANDARIN_GOALS,
+  MANDARIN_LESSONS,
   MANDARIN_PACK,
+  getMandarinGoal,
   getMandarinLesson,
+  getOrderedMandarinLessons,
 } from '../mandarin';
 
 const lesson = MANDARIN_CAFE_LESSON;
@@ -178,6 +182,133 @@ describe('evaluateCanDos', () => {
     expect(outcomes.map((item) => item.canDoId)).toEqual([
       'order_drink',
       'handle_followup',
+    ]);
+  });
+});
+
+describe('the three-goal Mandarin starter curriculum', () => {
+  test('goals and lessons cover café, introductions, and getting around', () => {
+    expect(MANDARIN_LESSONS.map((item) => item.id)).toEqual([
+      'zh-cafe-01',
+      'zh-intro-01',
+      'zh-transit-01',
+    ]);
+    expect(MANDARIN_GOALS.map((goal) => goal.id)).toEqual([
+      'first-trip-cafe',
+      'introductions',
+      'getting-around',
+    ]);
+    for (const goal of MANDARIN_GOALS) {
+      const goalLesson = getMandarinLesson(goal.lessonId);
+      expect(goalLesson).not.toBeNull();
+      expect(goalLesson!.goalId).toBe(goal.id);
+      expect(getMandarinGoal(goal.id).title).toBe(goal.title);
+    }
+    expect(getMandarinGoal('not-a-goal').id).toBe('first-trip-cafe');
+  });
+
+  test('every lesson phrase has a real bundled audio clip', () => {
+    const referencedAudioKeys = new Set<string>();
+    for (const lesson of MANDARIN_LESSONS) {
+      for (const phrase of Object.values(lesson.phrases)) {
+        expect(phrase.hanzi.trim().length).toBeGreaterThan(0);
+        expect(phrase.pinyin.trim().length).toBeGreaterThan(0);
+        expect(phrase.english.trim().length).toBeGreaterThan(0);
+        expect(MANDARIN_AUDIO[phrase.audioKey]).toBeDefined();
+        referencedAudioKeys.add(phrase.audioKey);
+      }
+      for (const step of lesson.steps) {
+        if (step.kind === 'choice' || step.kind === 'build') {
+          if (step.kind === 'build' && !step.audioKey) continue;
+          expect(MANDARIN_AUDIO[step.audioKey]).toBeDefined();
+        }
+        if (step.kind === 'dialogue') {
+          for (const line of step.lines) {
+            expect(lesson.phrases[line.phraseKey]).toBeDefined();
+          }
+        }
+      }
+      for (const key of lesson.targetPhraseKeys) {
+        expect(lesson.phrases[key]).toBeDefined();
+      }
+    }
+    expect(Object.keys(MANDARIN_AUDIO).sort()).toEqual([...referencedAudioKeys].sort());
+  });
+
+  test('target cards are unique across lessons and every can-do has scored evidence', () => {
+    const targetKeys = MANDARIN_LESSONS.flatMap((lesson) => lesson.targetPhraseKeys);
+    expect(new Set(targetKeys).size).toBe(targetKeys.length);
+    for (const lesson of MANDARIN_LESSONS) {
+      const scorable = lesson.steps.filter(
+        (step) => step.kind === 'choice' || step.kind === 'build' || step.kind === 'speak'
+      );
+      for (const canDo of lesson.canDos) {
+        expect(scorable.some((step) => step.canDoIds.includes(canDo.id))).toBe(true);
+      }
+      for (const step of scorable) {
+        const included = getLessonSteps(lesson, 10).some((item) => item.id === step.id);
+        expect(included).toBe(true);
+      }
+      for (const step of lesson.steps.filter((item) => item.kind === 'build')) {
+        if (step.kind !== 'build') throw new Error('narrowing');
+        expect([...step.tokens.join('')].sort()).toEqual([...step.answer].sort());
+        expect(step.tokens.join('')).not.toBe(step.answer);
+      }
+    }
+  });
+
+  test('each lesson has a quick, standard, and deep path without overstating skipped can-dos', () => {
+    const expectedCanDoCounts = {
+      'zh-cafe-01': [2, 3],
+      'zh-intro-01': [3, 4],
+      'zh-transit-01': [3, 4],
+    } as const;
+    for (const lesson of MANDARIN_LESSONS) {
+      const quick = getLessonSteps(lesson, 5);
+      const standard = getLessonSteps(lesson, 10);
+      const deep = getLessonSteps(lesson, 15);
+      expect(quick.length).toBeLessThan(standard.length);
+      expect(deep.length).toBeGreaterThan(standard.length);
+      expect(standard.some((step) => step.kind === 'choice')).toBe(true);
+      expect(standard.some((step) => step.kind === 'build')).toBe(true);
+      expect(standard.some((step) => step.kind === 'speak')).toBe(true);
+
+      const results: Record<string, LessonStepResult> = {};
+      for (const step of standard) {
+        if (step.kind === 'choice' || step.kind === 'build' || step.kind === 'speak') {
+          results[step.id] = { correct: true, usedSupport: false, evidence: 'ok' };
+        }
+      }
+      const standardOutcomes = evaluateCanDos(lesson, standard, results);
+      const [quickCount, standardCount] =
+        expectedCanDoCounts[lesson.id as keyof typeof expectedCanDoCounts];
+      expect(standardOutcomes).toHaveLength(standardCount);
+
+      const quickResults: Record<string, LessonStepResult> = {};
+      for (const step of quick) {
+        if (step.kind === 'choice' || step.kind === 'build' || step.kind === 'speak') {
+          quickResults[step.id] = { correct: true, usedSupport: false, evidence: 'ok' };
+        }
+      }
+      expect(evaluateCanDos(lesson, quick, quickResults)).toHaveLength(quickCount);
+    }
+  });
+
+  test('the chosen goal lesson comes first, then the rest of the starter path', () => {
+    expect(getOrderedMandarinLessons('first-trip-cafe').map((item) => item.id)).toEqual([
+      'zh-cafe-01',
+      'zh-intro-01',
+      'zh-transit-01',
+    ]);
+    expect(getOrderedMandarinLessons('introductions').map((item) => item.id)).toEqual([
+      'zh-intro-01',
+      'zh-cafe-01',
+      'zh-transit-01',
+    ]);
+    expect(getOrderedMandarinLessons('getting-around').map((item) => item.id)).toEqual([
+      'zh-transit-01',
+      'zh-cafe-01',
+      'zh-intro-01',
     ]);
   });
 });

@@ -64,6 +64,9 @@ describe('MandarinOnboardingScreen', () => {
 
     await screen.findByText('onboarding.welcomeTitle');
     await fireEvent.press(screen.getByText('onboarding.welcomeCta'));
+    await screen.findByText('onboarding.goalTitle');
+    await fireEvent.press(screen.getByText('Meet someone new'));
+    await fireEvent.press(screen.getByText('onboarding.continue'));
     await screen.findByText('onboarding.comfortTitle');
     await fireEvent.press(screen.getByText('onboarding.comfortSomeTitle'));
     await fireEvent.press(screen.getByText('onboarding.continue'));
@@ -74,12 +77,13 @@ describe('MandarinOnboardingScreen', () => {
 
     await screen.findByText('onboarding.readyTitle');
     expect(screen.getByText('onboarding.comfortSomeTitle')).toBeTruthy();
+    expect(screen.getByText('Meet someone new')).toBeTruthy();
     await fireEvent.press(screen.getByText('onboarding.startCta'));
 
     await waitFor(() => {
       expect(mockedSaveProfile).toHaveBeenCalledWith({
         language: 'zh-CN',
-        goalId: 'first-trip-cafe',
+        goalId: 'introductions',
         comfortLevel: 'some',
         dailyMinutes: 15,
       });
@@ -107,6 +111,8 @@ describe('MandarinOnboardingScreen', () => {
 
     await screen.findByText('onboarding.welcomeTitle');
     await fireEvent.press(screen.getByText('onboarding.welcomeCta'));
+    expect(screen.getByText('onboarding.goalTitle')).toBeTruthy();
+    await fireEvent.press(screen.getByText('onboarding.continue'));
     expect(screen.getByText('onboarding.comfortTitle')).toBeTruthy();
     expect(screen.getByText('onboarding.comfortConfidentTitle')).toBeTruthy();
     expect(screen.getByText('onboarding.editHeader')).toBeTruthy();

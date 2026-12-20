@@ -88,11 +88,13 @@ const DIALOGUE_LINES = [
 
 export const MANDARIN_CAFE_LESSON: LessonDefinition = {
   id: 'zh-cafe-01',
+  goalId: 'first-trip-cafe',
   title: 'Coffee or tea, please',
   subtitle: 'Order a drink and handle the café follow-up.',
   mission:
     'At a café counter, order a coffee or tea, ask the price, and answer: “For here or to go?”',
   level: 'A0 · First words',
+  roles: { themKey: 'lesson.cafeWorker' },
   phrases: PHRASES,
   targetPhraseKeys: ['hello', 'order_coffee', 'order_tea', 'how_much', 'for_here', 'to_go'],
   canDos: [
@@ -226,18 +228,3 @@ export const MANDARIN_CAFE_LESSON: LessonDefinition = {
     },
   ],
 };
-
-export const MANDARIN_LESSONS: LessonDefinition[] = [MANDARIN_CAFE_LESSON];
-
-export const MANDARIN_PACK = {
-  id: 'mandarin-first-trip',
-  language: 'zh-CN',
-  displayName: 'Mandarin Chinese',
-  deckName: 'Mandarin Starter',
-  deckDescription: 'First-trip Mandarin phrases from Linguivity.',
-  lessons: MANDARIN_LESSONS,
-} as const;
-
-export function getMandarinLesson(lessonId: string): LessonDefinition | null {
-  return MANDARIN_LESSONS.find((lesson) => lesson.id === lessonId) ?? null;
-}
