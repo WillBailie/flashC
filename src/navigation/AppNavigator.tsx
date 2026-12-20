@@ -21,6 +21,7 @@ import ExportScreen from '../screens/ExportScreen';
 import MandarinOnboardingScreen from '../screens/MandarinOnboardingScreen';
 import LessonScreen from '../screens/LessonScreen';
 import ReturnCheckScreen from '../screens/ReturnCheckScreen';
+import ScenarioScreen from '../screens/ScenarioScreen';
 import * as Notifications from 'expo-notifications';
 import { initializeNotificationHandler, scheduleDailyReminder } from '../utils/notifications';
 import { getNotificationsEnabled, getNotificationHour, getNotificationMinute } from '../utils/settings';
@@ -44,6 +45,7 @@ export type RootStackParamList = {
     canDoId: string;
     modality: 'writing' | 'speaking';
   };
+  Scenario: { scenarioId: string };
 };
 
 export type TabParamList = {
@@ -191,6 +193,11 @@ export default function AppNavigator() {
         <Stack.Screen
           name="ReturnCheck"
           component={ReturnCheckScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="Scenario"
+          component={ScenarioScreen}
           options={{ headerShown: false }}
         />
       </Stack.Navigator>

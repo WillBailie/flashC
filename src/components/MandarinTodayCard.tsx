@@ -8,7 +8,7 @@ import { AudioButton } from './AudioButton';
 import { MandarinPlanAlternative, MandarinTodayPlan } from '../services/mandarinPlan';
 import { CapabilityModality } from '../services/capabilityEngine';
 import { addLocalDays, toLocalDateKey } from '../utils/dates';
-import { getMandarinAudio } from '../content/mandarin';
+import { getMandarinAudio, getMandarinScenarioForGoal } from '../content/mandarin';
 
 interface MandarinTodayCardProps {
   plan: MandarinTodayPlan;
@@ -24,6 +24,7 @@ interface MandarinTodayCardProps {
   onSetup: () => void;
   onEditPlan: () => void;
   onOpenProgress: () => void;
+  onOpenScenario?: (scenarioId: string) => void;
 }
 
 const LESSON_CHIPS = [
@@ -41,6 +42,7 @@ export function MandarinTodayCard({
   onSetup,
   onEditPlan,
   onOpenProgress,
+  onOpenScenario,
 }: MandarinTodayCardProps) {
   const { colors } = useTheme();
   const { t, language } = useTranslation();
@@ -301,6 +303,28 @@ export function MandarinTodayCard({
       color: colors.textSecondary,
       marginTop: 2,
     },
+    scenarioLink: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      marginTop: spacing.md,
+      padding: spacing.sm + 2,
+      borderRadius: borderRadius.md,
+      borderWidth: 1,
+      borderColor: withAlpha(colors.secondary, 0.3),
+      backgroundColor: withAlpha(colors.secondary, 0.06),
+    },
+    scenarioLinkCopy: { flex: 1 },
+    scenarioLinkTitle: {
+      fontSize: typography.fontSize.sm,
+      fontWeight: typography.fontWeight.bold,
+      color: colors.text,
+    },
+    scenarioLinkSub: {
+      fontSize: typography.fontSize.xs,
+      color: colors.textSecondary,
+      marginTop: 2,
+    },
   }), [colors]);
 
   if (plan.kind === 'setup') {
@@ -331,6 +355,26 @@ export function MandarinTodayCard({
       <Ionicons name="chevron-forward" size={14} color={colors.primary} />
     </Pressable>
   );
+  const activeScenario =
+    onOpenScenario && plan.stretch
+      ? getMandarinScenarioForGoal(plan.stretch.goalId)
+      : null;
+  const scenarioLink =
+    activeScenario && onOpenScenario ? (
+      <Pressable
+        style={styles.scenarioLink}
+        onPress={() => onOpenScenario(activeScenario.id)}
+        accessibilityRole="button"
+        accessibilityLabel={t('today.tryScenario')}
+      >
+        <Ionicons name="chatbubbles-outline" size={18} color={colors.secondary} />
+        <View style={styles.scenarioLinkCopy}>
+          <Text style={styles.scenarioLinkTitle}>{t('today.tryScenario')}</Text>
+          <Text style={styles.scenarioLinkSub}>{activeScenario.title}</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={16} color={colors.secondary} />
+      </Pressable>
+    ) : null;
 
   const startReturnCheck = (
     lessonId: string | undefined,
@@ -428,6 +472,7 @@ export function MandarinTodayCard({
           <Text style={styles.stretchNote}>{t('today.stretchNote')}</Text>
         </View>
       ) : null}
+      {scenarioLink}
       {progressLink}
     </>
   );

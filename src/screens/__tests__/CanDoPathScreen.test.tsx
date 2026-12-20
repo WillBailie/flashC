@@ -1,4 +1,5 @@
 import React from 'react';
+import { fireEvent } from '@testing-library/react-native';
 import { renderWithTheme } from '../../testHelpers/render';
 import CanDoPathScreen from '../../screens/CanDoPathScreen';
 import { getCapabilityPath } from '../../services/capabilityEngine';
@@ -114,7 +115,7 @@ describe('CanDoPathScreen', () => {
   });
 
   it('shows modality-separated mastery, evidence receipts, and the weekly coach', async () => {
-    const navigation = { goBack: jest.fn() };
+    const navigation = { goBack: jest.fn(), navigate: jest.fn() };
     const screen = await renderWithTheme(
       React.createElement(CanDoPathScreen, {
         navigation: navigation as never,
@@ -138,5 +139,10 @@ describe('CanDoPathScreen', () => {
     expect(screen.getByText('Next mission')).toBeTruthy();
     expect(getCapabilityPath).toHaveBeenCalled();
     expect(getWeeklyCoachReport).toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByText('progress.scenarioCta'));
+    expect(navigation.navigate).toHaveBeenCalledWith('Scenario', {
+      scenarioId: 'cafe-no-tea',
+    });
   });
 });

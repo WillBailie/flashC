@@ -41,6 +41,7 @@ const callbacks = {
   onSetup: jest.fn(),
   onEditPlan: jest.fn(),
   onOpenProgress: jest.fn(),
+  onOpenScenario: jest.fn(),
 };
 
 const lessonPlan: MandarinTodayPlan = {
@@ -135,6 +136,28 @@ describe('MandarinTodayCard', () => {
     expect(screen.getByText('today.doneNextReview:today.whenTomorrow,6')).toBeTruthy();
     expect(screen.getByText('today.stretchTitle')).toBeTruthy();
     expect(screen.getByText('您在这儿喝还是带走？')).toBeTruthy();
+  });
+
+  it('offers the active goal’s real-world scenario from Today', async () => {
+    const withStretch: MandarinTodayPlan = {
+      ...lessonPlan,
+      stretch: {
+        goalId: 'first-trip-cafe',
+        goalTitle: 'Order at a café',
+        lessonId: 'zh-cafe-01',
+        phraseKey: 'hello',
+        hanzi: '你好。',
+        pinyin: 'Nǐ hǎo.',
+        english: 'Hello.',
+        audioKey: 'hello',
+      },
+    };
+    const screen = await renderWithTheme(
+      <MandarinTodayCard plan={withStretch} {...callbacks} />
+    );
+    expect(screen.getByText('today.tryScenario')).toBeTruthy();
+    await fireEvent.press(screen.getByText('today.tryScenario'));
+    expect(callbacks.onOpenScenario).toHaveBeenCalledWith('cafe-no-tea');
   });
 
   it('opens a return check in its new scenario instead of replaying the lesson', async () => {

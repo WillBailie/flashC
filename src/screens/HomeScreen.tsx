@@ -693,6 +693,9 @@ export default function HomeScreen({ navigation }: Props) {
             })
           }
           onOpenProgress={() => navigation.navigate('CanDoPath')}
+          onOpenScenario={(scenarioId) =>
+            navigation.navigate('Scenario', { scenarioId })
+          }
         />
       )}
       {/* ——— Hero ——— */}

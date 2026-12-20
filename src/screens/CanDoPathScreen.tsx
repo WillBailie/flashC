@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -21,6 +22,7 @@ import {
   getCapabilityPath,
 } from '../services/capabilityEngine';
 import { WeeklyCoachReport, getWeeklyCoachReport } from '../services/weeklyCoach';
+import { getMandarinScenarioForGoal } from '../content/mandarin';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'CanDoPath'>;
 
@@ -239,6 +241,28 @@ export default function CanDoPathScreen({ navigation }: Props) {
           marginTop: 4,
           lineHeight: typography.fontSize.xs * typography.lineHeight.normal,
         },
+        scenarioLink: {
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: spacing.sm,
+          marginBottom: spacing.sm,
+          padding: spacing.sm + 2,
+          borderRadius: borderRadius.md,
+          borderWidth: 1,
+          borderColor: withAlpha(colors.secondary, 0.3),
+          backgroundColor: withAlpha(colors.secondary, 0.06),
+        },
+        scenarioCopy: { flex: 1 },
+        scenarioLinkTitle: {
+          fontSize: typography.fontSize.sm,
+          fontWeight: typography.fontWeight.bold,
+          color: colors.text,
+        },
+        scenarioLinkSub: {
+          fontSize: typography.fontSize.xs,
+          color: colors.textSecondary,
+          marginTop: 2,
+        },
       }),
     [colors, insets.top]
   );
@@ -350,10 +374,39 @@ export default function CanDoPathScreen({ navigation }: Props) {
           <Text style={styles.coachReason}>{report.nextAction.reason}</Text>
         </View>
 
-        {path.goals.map((goal) => (
-          <View key={goal.goalId}>
-            <Text style={styles.goalTitle}>{goal.goalTitle}</Text>
-            {goal.canDos.map((canDo) => (
+        {path.goals.map((goal) => {
+          const scenario = getMandarinScenarioForGoal(goal.goalId);
+          return (
+            <View key={goal.goalId}>
+              <Text style={styles.goalTitle}>{goal.goalTitle}</Text>
+              {scenario && (
+                <Pressable
+                  style={styles.scenarioLink}
+                  onPress={() =>
+                    navigation.navigate('Scenario', { scenarioId: scenario.id })
+                  }
+                  accessibilityRole="button"
+                  accessibilityLabel={t('progress.scenarioCta')}
+                >
+                  <Ionicons
+                    name="chatbubbles-outline"
+                    size={18}
+                    color={colors.secondary}
+                  />
+                  <View style={styles.scenarioCopy}>
+                    <Text style={styles.scenarioLinkTitle}>
+                      {t('progress.scenarioCta')}
+                    </Text>
+                    <Text style={styles.scenarioLinkSub}>{scenario.title}</Text>
+                  </View>
+                  <Ionicons
+                    name="chevron-forward"
+                    size={16}
+                    color={colors.secondary}
+                  />
+                </Pressable>
+              )}
+              {goal.canDos.map((canDo) => (
               <View key={canDo.canDoId} style={styles.canDoCard}>
                 <Text style={styles.canDoTitle}>{canDo.title}</Text>
                 <Text style={styles.canDoStatement}>{canDo.statement}</Text>
@@ -386,9 +439,10 @@ export default function CanDoPathScreen({ navigation }: Props) {
                   );
                 })}
               </View>
-            ))}
-          </View>
-        ))}
+              ))}
+            </View>
+          );
+        })}
       </ScrollView>
     </View>
   );

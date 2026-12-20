@@ -10,6 +10,19 @@ export {
 } from './returnChallenges';
 export type { MandarinReturnChallenge } from './returnChallenges';
 export {
+  MANDARIN_SCENARIOS,
+  getMandarinScenario,
+  getMandarinScenarioForGoal,
+} from './scenarios';
+export type {
+  ScenarioChoiceTurn,
+  ScenarioMission,
+  ScenarioPartnerLine,
+  ScenarioProvenance,
+  ScenarioTurn,
+  ScenarioTypedTurn,
+} from './scenarios';
+export {
   DEFAULT_MANDARIN_GOAL_ID,
   MANDARIN_GOALS,
   MANDARIN_LESSONS,

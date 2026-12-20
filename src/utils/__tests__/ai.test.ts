@@ -1,4 +1,4 @@
-import { callDeepSeek } from '../ai';
+import { DEFAULT_DEEPSEEK_MODEL, callDeepSeek } from '../ai';
 
 const mockFetch = jest.fn();
 global.fetch = mockFetch as any;
@@ -62,7 +62,7 @@ describe('callDeepSeek', () => {
     expect(body.temperature).toBe(0.3);
   });
 
-  test('defaults model to deepseek-v4-flash', async () => {
+  test('defaults to the current DeepSeek Flash API model', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       json: async () => ({
@@ -72,6 +72,7 @@ describe('callDeepSeek', () => {
 
     await callDeepSeek('sk-test', 'sys', 'msg');
     const body = JSON.parse(mockFetch.mock.calls[0][1].body);
-    expect(body.model).toBe('deepseek-v4-flash');
+    expect(DEFAULT_DEEPSEEK_MODEL).toBe('deepseek-flash');
+    expect(body.model).toBe('deepseek-flash');
   });
 });

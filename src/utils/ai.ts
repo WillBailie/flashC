@@ -1,5 +1,8 @@
 const DEEPSEEK_URL = 'https://api.deepseek.com/chat/completions';
 
+/** Current DeepSeek Flash API model; the old deepseek-v4-flash is a legacy alias. */
+export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
+
 export interface DeepSeekOptions {
   maxTokens?: number;
   temperature?: number;
@@ -26,7 +29,7 @@ export async function callDeepSeek(
         'Authorization': `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: options?.model ?? 'deepseek-v4-flash',
+        model: options?.model ?? DEFAULT_DEEPSEEK_MODEL,
         messages,
         max_tokens: options?.maxTokens ?? 256,
         temperature: options?.temperature ?? 0.7,
